@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="bs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sarajevo Winter Monitor</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        #map { height: 80vh; width: 100%; border-radius: 8px; }
+    </style>
+</head>
+<body class="bg-dark text-light">
+
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3>❄️ Sarajevo Winter Engine</h3>
+        <span class="badge bg-success">Backend: C++ Drogon Connected</span>
+    </div>
+    <div id="map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    const map = L.map('map').setView([43.8563, 18.4131], 13);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    fetch('/api/nodes')
+        .then(res => res.json())
+        .then(nodes => {
+            nodes.forEach(node => {
+                const color = node.smog > 180 ? 'red' : 'orange';
+                L.circleMarker([node.lat, node.lon], {
+                    radius: 10,
+                    color: color,
+                    fillOpacity: 0.8
+                })
+                .addTo(map)
+                .bindPopup(`
+                    <b>${node.name}</b><br>
+                    Nadmorska visina: ${node.elevation}m<br>
+                    Smog (AQI): ${node.smog}<br>
+                    Rizik poledice: ${(node.iceRisk * 100).toFixed(0)}%
+                `);
+            });
+        })
+        .catch(err => console.error("Greska pri ucitavanju API-ja:", err));
+</script>
+</body>
+</html>
