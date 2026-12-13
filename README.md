@@ -1,17 +1,17 @@
-# ❄️ Sarajevo Winter Engine
+<<<<<<< HEAD
+
+>>>>>>> 98cfffe4ae6d9c9bd4f207cf8e2ae9b951050605
 
 C++ backend (Drogon framework) i web frontend za prikaz i upravljanje lokacijama u Sarajevu.
 
 ---
 
-## 📁 Struktura projekta
 * `Backend/` – C++ izvorni kod (`Apicontroller`, `solver`, `main`)
 * `frontend/pub/` – HTML/JS/CSS fajlovi i Leaflet mapa
 * `CMakeLists.txt` – Build konfiguracija
 
 ---
 
-## 🪟 Pokretanje na Windowsu (MSYS2 UCRT64)
 
 ### 1. Instalacija potrebnih alata (jednokratno)
 1. Preuzmi i instaliraj [MSYS2](https://www.msys2.org/).
@@ -38,7 +38,6 @@ cd build
 
 ---
 
-## 🐧 Pokretanje na Linuxu (Ubuntu / Debian)
 
 ### 1. Instalacija potrebnih alata (jednokratno)
 Otvori terminal i instaliraj potrebne razvojne pakete:
@@ -67,7 +66,6 @@ cd build
 
 ---
 
-## 🌐 Pristup aplikaciji
 1. Ostavi terminal u kojem je pokrenut server otvorenim.
 2. Otvori web browser (Chrome, Edge, Firefox) i posjeti:
    **http://localhost:8080**
