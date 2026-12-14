@@ -7,16 +7,26 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <style>
-        #map { height: 80vh; width: 100%; border-radius: 8px; }
+        #map { height: 74vh; width: 100%; border-radius: 8px; cursor: crosshair; }
     </style>
 </head>
 <body class="bg-dark text-light">
 
 <div class="container-fluid py-3">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h3>❄️ Sarajevo Winter Engine</h3>
-        <span class="badge bg-success">Backend: C++ Drogon Connected</span>
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <div>
+            <h3 class="mb-0">❄️ Sarajevo Winter Engine</h3>
+            <small class="text-secondary" id="statusText">Klikni na mapu za početnu, pa za krajnju tačku A* rute.</small>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button id="clearBtn" class="btn btn-sm btn-outline-light">Očisti rutu</button>
+            <span class="badge bg-success">Backend: C++ Drogon Connected</span>
+        </div>
     </div>
+
+    <!-- Univerzalni kontejner za kartice koje stizu iz C++ metrics niza -->
+    <div id="metricsRow" class="row g-2 mb-2"></div>
+
     <div id="map"></div>
 </div>
 
@@ -28,6 +38,7 @@
         attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
+    
     fetch('/api/nodes')
         .then(res => res.json())
         .then(nodes => {
@@ -47,7 +58,90 @@
                 `);
             });
         })
-        .catch(err => console.error("Greska pri ucitavanju API-ja:", err));
+        .catch(err => console.error("Greska pri ucitavanju /api/nodes:", err));
+
+    let clickedPoints = [];
+    const routeLayer = L.layerGroup().addTo(map);
+    const statusText = document.getElementById('statusText');
+    const metricsRow = document.getElementById('metricsRow');
+
+    function resetRoute() {
+        clickedPoints = [];
+        routeLayer.clearLayers();
+        metricsRow.innerHTML = '';
+        statusText.textContent = 'Klikni na mapu za početnu, pa za krajnju tačku A* rute.';
+    }
+
+    document.getElementById('clearBtn').addEventListener('click', resetRoute);
+
+    map.on('click', async function (e) {
+        if (clickedPoints.length >= 2) {
+            resetRoute();
+        }
+
+        clickedPoints.push({ lat: e.latlng.lat, lng: e.latlng.lng });
+
+        const label = clickedPoints.length === 1 ? 'Start' : 'Cilj';
+        L.marker([e.latlng.lat, e.latlng.lng])
+            .addTo(routeLayer)
+            .bindPopup(`<b>${label}</b>`)
+            .openPopup();
+
+        if (clickedPoints.length === 1) {
+            statusText.textContent = 'Start postavljen. Sada klikni na ciljnu tačku...';
+            return;
+        }
+
+        statusText.textContent = 'Računam optimalnu A* rutu kroz Sarajevo...';
+
+        try {
+            const res = await fetch('/api/solve', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    points: clickedPoints,
+                    params: { tempC: -2.0 }
+                })
+            });
+
+            const data = await res.json();
+
+            if (data.status === 'ok') {
+                statusText.textContent = data.message;
+
+                
+                (data.paths || []).forEach(p => {
+                    L.polyline(p.coords, {
+                        color: p.color || '#00d2ff',
+                        weight: p.weight || 5,
+                        opacity: 0.9
+                    }).addTo(routeLayer);
+                });
+
+                
+                (data.markers || []).forEach(m => {
+                    L.marker([m.lat, m.lng])
+                        .addTo(routeLayer)
+                        .bindPopup(`<b>${m.title || ''}</b><br>${m.info || ''}`);
+                });
+
+                
+                metricsRow.innerHTML = (data.metrics || []).map(m => `
+                    <div class="col-auto">
+                        <div class="bg-secondary bg-opacity-25 border border-secondary rounded px-3 py-1">
+                            <small class="text-secondary d-block">${m.label}</small>
+                            <strong>${m.value}</strong>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                statusText.textContent = 'Greška: ' + data.message;
+            }
+        } catch (err) {
+            console.error('Greska pri pozivu /api/solve:', err);
+            statusText.textContent = 'Greška u komunikaciji sa C++ serverom.';
+        }
+    });
 </script>
 </body>
 </html>
