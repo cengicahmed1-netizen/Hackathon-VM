@@ -100,64 +100,152 @@ public:
         Json::Value out;
         if (osmNodes().empty()) {
             out["status"] = "error";
-            out["message"] = "OSM graf nije ucitan! Pozovi SarajevoSolver::ucitajOsmGraf u main.cpp.";
+            out["message"] = "OSM graf nije ucitan!";
             return out;
         }
         if (!input.isMember("points") || input["points"].size() < 2) {
             out["status"] = "error";
-            out["message"] = "Potrebne su najmanje 2 tacke (start i cilj).";
+            out["message"] = "Potrebne su najmanje 2 tacke.";
             return out;
         }
 
-        double sLat = input["points"][0]["lat"].asDouble();
-        double sLng = input["points"][0]["lng"].asDouble();
-        double eLat = input["points"][1]["lat"].asDouble();
-        double eLng = input["points"][1]["lng"].asDouble();
-
-        double tempC = 0.0;
-        if (input.isMember("params") && input["params"].isMember("tempC")) {
-            tempC = input["params"]["tempC"].asDouble();
+        double tempC = -2.0;
+        bool optimizeOrder = false;
+        if (input.isMember("params")) {
+            if (input["params"].isMember("tempC"))
+                tempC = input["params"]["tempC"].asDouble();
+            if (input["params"].isMember("optimizeOrder"))
+                optimizeOrder = input["params"]["optimizeOrder"].asBool();
         }
 
-        long long startNode = nadjiNajbliziCvor(sLat, sLng);
-        long long endNode = nadjiNajbliziCvor(eLat, eLng);
+        // 1. Snapping svih kliknutih tacaka na najblize OSM raskrsnice
+        struct Waypoint {
+            int originalIdx;
+            double clickLat;
+            double clickLng;
+            long long nodeId;
+        };
 
-        double totalMeters = 0.0;
-        auto nodePath = aStar(startNode, endNode, totalMeters);
+        std::vector<Waypoint> waypoints;
+        for (Json::ArrayIndex i = 0; i < input["points"].size(); ++i) {
+            double lat = input["points"][i]["lat"].asDouble();
+            double lng = input["points"][i]["lng"].asDouble();
+            long long nid = nadjiNajbliziCvor(lat, lng);
+            if (nid != -1) {
+                waypoints.push_back({static_cast<int>(i + 1), lat, lng, nid});
+            }
+        }
 
-        if (nodePath.empty()) {
+        if (waypoints.size() < 2) {
             out["status"] = "error";
-            out["message"] = "Ruta izmedju odabranih tacaka nije pronadjena.";
+            out["message"] = "Nije moguce povezati odabrane tacke sa cestovnom mrezom.";
             return out;
+        }
+
+        // 2. Opciona TSP optimizacija redoslijeda (Nearest Neighbor od prve tacke)
+        if (optimizeOrder && waypoints.size() > 2) {
+            std::vector<Waypoint> ordered;
+            std::vector<bool> visited(waypoints.size(), false);
+            ordered.push_back(waypoints[0]);
+            visited[0] = true;
+
+            for (size_t step = 1; step < waypoints.size(); ++step) {
+                int bestIdx = -1;
+                double bestDist = std::numeric_limits<double>::max();
+                const auto& lastNode = osmNodes()[ordered.back().nodeId];
+
+                for (size_t j = 1; j < waypoints.size(); ++j) {
+                    if (visited[j]) continue;
+                    const auto& candNode = osmNodes()[waypoints[j].nodeId];
+                    double d = haversineMeters(lastNode.lat, lastNode.lng, candNode.lat, candNode.lng);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestIdx = static_cast<int>(j);
+                    }
+                }
+                if (bestIdx != -1) {
+                    visited[bestIdx] = true;
+                    ordered.push_back(waypoints[bestIdx]);
+                }
+            }
+            waypoints = ordered;
+        }
+
+        // 3. Racunanje A* segmenata izmedju svake dvije uzastopne tacke
+        std::vector<long long> fullPath;
+        double totalMeters = 0.0;
+
+        for (size_t i = 0; i + 1 < waypoints.size(); ++i) {
+            double segMeters = 0.0;
+            auto segPath = aStar(waypoints[i].nodeId, waypoints[i + 1].nodeId, segMeters);
+            if (segPath.empty()) {
+                out["status"] = "error";
+                out["message"] = "Prekid rute izmedju stanice " + std::to_string(i + 1) +
+                                 " i " + std::to_string(i + 2) + ".";
+                return out;
+            }
+            totalMeters += segMeters;
+            if (i == 0) {
+                fullPath.insert(fullPath.end(), segPath.begin(), segPath.end());
+            } else {
+                // Preskoci prvi cvor segmenta da se ne duplira spojna raskrsnica
+                fullPath.insert(fullPath.end(), segPath.begin() + 1, segPath.end());
+            }
         }
 
         out["status"] = "ok";
-        out["message"] = "Ruta uspjesno izracunata";
+        out["message"] = optimizeOrder
+            ? "Optimizovan redoslijed obilaska (" + std::to_string(waypoints.size()) + " tacaka)"
+            : "Multi-stop ruta izracunata (" + std::to_string(waypoints.size()) + " tacaka)";
 
+        // Metrike
         Json::Value metrics(Json::arrayValue);
         Json::Value m1;
-        m1["label"] = "Udaljenost";
-        m1["value"] = std::to_string(std::round(totalMeters / 10.0) / 100.0).substr(0, 4) + " km";
+        m1["label"] = "Ukupna udaljenost";
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.2f km", totalMeters / 1000.0);
+        m1["value"] = std::string(buf);
         metrics.append(m1);
 
         Json::Value m2;
-        m2["label"] = "Cvorova na ruti";
-        m2["value"] = std::to_string(nodePath.size());
+        m2["label"] = "Broj stanica";
+        m2["value"] = std::to_string(waypoints.size());
         metrics.append(m2);
 
         Json::Value m3;
-        m3["label"] = "Prosj. rizik leda";
-        m3["value"] = std::to_string(static_cast<int>(getrizikled(540.0, tempC) * 100)) + "%";
+        m3["label"] = "Cvorova na ruti";
+        m3["value"] = std::to_string(fullPath.size());
         metrics.append(m3);
+
+        Json::Value m4;
+        m4["label"] = "Prosj. rizik leda";
+        m4["value"] = std::to_string(static_cast<int>(getrizikled(540.0, tempC) * 100)) + "%";
+        metrics.append(m4);
         out["metrics"] = metrics;
 
+        // Markeri sa rednim brojem posjete
+        Json::Value markers(Json::arrayValue);
+        for (size_t i = 0; i < waypoints.size(); ++i) {
+            Json::Value mk;
+            mk["lat"] = waypoints[i].clickLat;
+            mk["lng"] = waypoints[i].clickLng;
+            mk["step"] = static_cast<int>(i + 1);
+            mk["title"] = (i == 0) ? "1. Start"
+                        : (i + 1 == waypoints.size()) ? (std::to_string(i + 1) + ". Cilj")
+                        : (std::to_string(i + 1) + ". Stanica");
+            mk["info"] = "Kliknuta kao #" + std::to_string(waypoints[i].originalIdx);
+            markers.append(mk);
+        }
+        out["markers"] = markers;
+
+        // Koordinate kompletne rute
         Json::Value paths(Json::arrayValue);
         Json::Value routeObj;
-        routeObj["color"] = "#00d2ff";
+        routeObj["color"] = optimizeOrder ? "#00ff9d" : "#00d2ff";
         routeObj["weight"] = 5;
 
         Json::Value coords(Json::arrayValue);
-        for (long long id : nodePath) {
+        for (long long id : fullPath) {
             Json::Value pt(Json::arrayValue);
             pt.append(osmNodes()[id].lat);
             pt.append(osmNodes()[id].lng);
@@ -207,6 +295,11 @@ private:
     }
 
     static std::vector<long long> aStar(long long startId, long long goalId, double& totalMeters) {
+        if (startId == goalId) {
+            totalMeters = 0.0;
+            return {startId};
+        }
+
         using PQItem = std::pair<double, long long>;
         std::priority_queue<PQItem, std::vector<PQItem>, std::greater<PQItem>> pq;
         std::unordered_map<long long, double> gScore;
