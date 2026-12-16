@@ -21,3 +21,7 @@ target_include_directories(sarajevo_server PRIVATE
 target_link_libraries(sarajevo_server PRIVATE
     Drogon::Drogon
 )
+target_compile_definitions(sarajevo_server PRIVATE
+    DROGON_STATIC=
+    TRANTOR_STATIC=
+)
