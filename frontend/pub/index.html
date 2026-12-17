@@ -81,6 +81,7 @@
                 <option value="2">Tier 2(Škola)</option>
                 <option value="3" selected>Tier 3(Ostalo)</option>
             </select>
+            <button id="playBtn" class="btn btn-sm btn-success" disabled>▶ Pokreni grtalicu</button>
 
             <div class="d-flex align-items-center gap-2">
                 <input type="range" id = "tempSlider" min = "-20" max = "35" value="-2" class="form-range" style="width: 90px">
@@ -163,6 +164,10 @@
 
     let clickedPoints = [];
     const routeLayer = L.layerGroup().addTo(map);
+    let svekoord = [];
+    let grtalicamarker = null;
+    let animfrejmID = null;
+    const playBtn = document.getElementById('playBtn');
     const poiLayer = L.layerGroup().addTo(map);
     POIS.forEach(poi =>{
         const isBolnica = poi.type === 'hospital';
@@ -216,10 +221,60 @@
     }
 
     function resetRoute() {
+        gasiGrtalicu();
+        svekoord = [];
+        playBtn.disabled = true;
         clickedPoints = [];
         routeLayer.clearLayers();
         metricsRow.innerHTML = '';
         statusText.textContent = 'Klikći po mapi da dodaješ stanice (2 ili više tačaka).';
+    }
+
+    function gasiGrtalicu(){
+        if(animfrejmID){
+            cancelAnimationFrame(animfrejmID);
+            animfrejmID=null;
+        }
+        if(grtalicamarker){
+            map.removeLayer(grtalicamarker);
+            grtalicamarker = null;
+        }
+    }
+
+    function paliMasinu(){
+        if(svekoord.length < 2) return;
+        gasiGrtalicu();
+
+        const ikonaGrtalice=L.divIcon({
+            className: '',
+            html: '<div style="font-size:24px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));">🚜</div>',
+            iconSize: [28, 28],
+            iconAnchor: [14, 14]
+        });
+
+        grtalicamarker = L.marker(svekoord[0], {icon: ikonaGrtalice, zIndexOffset: 1000}).addTo(map);
+        const ocisceno = L.polyline([svekoord[0]], {
+            color: '#22c55e',
+            weight: 6,
+            opacity: 0.95
+        }).addTo(routeLayer);
+
+        let i = 0;
+        const step = Math.max(1, Math.floor(svekoord.length / 250)); // da bude negdje oko 4 sekunde
+
+        function okvir(){
+            i+=step;
+            if(i >= svekoord.length){
+                grtalicamarker.setLatLng(svekoord[svekoord.length-1]);
+                ocisceno.setLatLngs(svekoord);
+                animfrejmID=null;
+                return;
+            }
+            grtalicamarker.setLatLng(svekoord[i]);
+            ocisceno.setLatLngs(svekoord.slice(0, i+1));
+            animfrejmID=requestAnimationFrame(okvir);
+        }
+        animfrejmID = requestAnimationFrame(okvir);
     }
 
     async function recalculateRoute() {
@@ -254,14 +309,19 @@
 
             if (data.status === 'ok') {
                 statusText.textContent = data.message;
+                gasiGrtalicu();
+                svekoord=[];
 
                 (data.paths || []).forEach(p => {
+                    svekoord = svekoord.concat(p.coords);
                     L.polyline(p.coords, {
                         color: p.color || '#00d2ff',
                         weight: p.weight || 5,
                         opacity: 0.9
                     }).addTo(routeLayer);
                 });
+
+                playBtn.disabled = svekoord.length < 2;
 
                 (data.markers || []).forEach(m => {
                     L.marker([m.lat, m.lng], {
@@ -303,6 +363,7 @@
     tempSlider.addEventListener('change', () => {
         if(clickedPoints.length >= 2) recalculateRoute();
     });
+    playBtn.addEventListener('click', paliMasinu);
 
     map.on('click', function (e) {
         clickedPoints.push({ lat: e.latlng.lat, lng: e.latlng.lng, tier: parseInt(tierSelect.value, 10)});
