@@ -381,6 +381,7 @@ private:
                 }
             }
         }
+        totalMeters = 0.0;
         return {};
     }
 };

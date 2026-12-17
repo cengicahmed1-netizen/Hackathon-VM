@@ -22,6 +22,21 @@
             font-size: 13px;
             box-shadow: 0 2px 6px rgba(0,0,0,0.5);
         }
+        .poi-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: bold;
+    border: 2px solid #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    cursor: pointer;
+}
+        .poi-hospital { background: #dc3545; color: #fff; }
+        .poi-school   { background: #f59e0b; color: #111; }
         #pgfooter{
             display:block;
             background:linear-gradient(to bottom,rgb(45,51,56),rgb(40,46,51));
@@ -61,6 +76,16 @@
             </div>
             <button id="undoBtn" class="btn btn-sm btn-outline-warning">Vrati zadnju</button>
             <button id="clearBtn" class="btn btn-sm btn-outline-light">Očisti rutu</button>
+            <select id="tierSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width: auto">
+                <option value="1">Tier 1(Bolnica)</option>
+                <option value="2">Tier 2(Škola)</option>
+                <option value="3" selected>Tier 3(Ostalo)</option>
+            </select>
+
+            <div class="d-flex align-items-center gap-2">
+                <input type="range" id = "tempSlider" min = "-20" max = "35" value="-2" class="form-range" style="width: 90px">
+                <span class="badge bg-info text-dark" id = "tempVal">-2°C</span>
+            </div>
             <span class="badge bg-success">Backend: C++ Drogon Connected</span>
         </div>
     </div>
@@ -115,15 +140,64 @@
             });
         })
         .catch(err => console.error("Greska pri ucitavanju /api/nodes:", err));
+        const POIS = [
+    // Tier 1 - Zdravstvo
+    { name: 'KCUS', lat: 43.869171, lng: 18.415607, tier: 1, type: 'hospital' },
+    { name: 'Opća bolnica „Prim. dr. Abdulah Nakaš“', lat: 43.858695, lng: 18.408397, tier: 1, type: 'hospital' },
+    { name: 'Dom zdravlja Stari Grad', lat: 43.85760, lng: 18.43192, tier: 1, type: 'hospital' },
+
+    // Tier 2 - Škole
+    { name: 'Prva gimnazija', lat: 43.857160, lng: 18.423654, tier: 2, type: 'school' },
+    { name: 'Druga gimnazija', lat: 43.862111, lng: 18.412389, tier: 2, type: 'school' },
+    { name: 'Treća gimnazija', lat: 43.852773, lng: 18.390555, tier: 2, type: 'school' },
+    { name: 'Gimnazija Obala', lat: 43.856827, lng: 18.415929, tier: 2, type: 'school' },
+    { name: 'Peta gimnazija', lat: 43.831373, lng: 18.343316, tier: 2, type: 'school' },
+    { name: 'Srednja elektrotehnička škola', lat: 43.853779, lng: 18.362156, tier: 2, type: 'school' },
+    { name: 'Srednja ekonomska škola', lat: 43.853728, lng: 18.392256, tier: 2, type: 'school' },
+    { name: 'Srednja medicinska škola', lat: 43.863224, lng: 18.419073, tier: 2, type: 'school' },
+    { name: 'Srednja medicinska škola - Jezero', lat: 43.876234, lng: 18.408848, tier: 2, type: 'school' },
+    { name: 'Gimnazija Dobrinja', lat: 43.831648, lng: 18.343477, tier: 2, type: 'school' },
+    { name: 'Četvrta gimnazija', lat: 43.829512, lng: 18.306870, tier: 2, type: 'school' },
+    { name: 'Srednja tehnička škola grafičkih tehnologija, dizajna i multimedije', lat: 43.831145, lng: 18.306098, tier: 2, type: 'school' }
+];
 
     let clickedPoints = [];
     const routeLayer = L.layerGroup().addTo(map);
+    const poiLayer = L.layerGroup().addTo(map);
+    POIS.forEach(poi =>{
+        const isBolnica = poi.type === 'hospital';
+        const ikona = L.divIcon({
+            className: '',
+            html: `<div class = "poi-badge ${isBolnica ? 'poi-hospital' : 'poi-school'}">${isBolnica ? '✚' : '🏫'}</div>`,
+            iconSize : [28, 28],
+            iconAnchor : [14, 14]
+        });
+
+        const marker = L.marker([poi.lat, poi.lng], { icon: ikona }).addTo(poiLayer);
+        marker.bindTooltip(`${poi.name} (Tier ${poi.tier})`);
+
+        marker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        clickedPoints.push({
+            lat: poi.lat,
+            lng: poi.lng,
+            tier: poi.tier,
+            name: poi.name
+        });
+        recalculateRoute();
+    });
+    });
     const statusText = document.getElementById('statusText');
     const metricsRow = document.getElementById('metricsRow');
     const optimizeSwitch = document.getElementById('optimizeSwitch');
+    const tierSelect = document.getElementById('tierSelect');
+    const tempSlider = document.getElementById('tempSlider');
+    const tempVal = document.getElementById('tempVal');
 
-    function makeNumberIcon(num, isOptimized) {
-        const bg = isOptimized ? '#198754' : '#0d6efd';
+    function makeNumberIcon(num, tier) {
+        let bg = '#0d6efd';
+        if(tier === 1) bg = '#dc3545';
+        else if(tier === 2) bg = '#f59e0b';
         return L.divIcon({
             className: '',
             html: `<div class="step-badge" style="background:${bg}">${num}</div>`,
@@ -135,7 +209,7 @@
     function renderTemporaryMarkers() {
         routeLayer.clearLayers();
         clickedPoints.forEach((pt, idx) => {
-            L.marker([pt.lat, pt.lng], { icon: makeNumberIcon(idx + 1, false) })
+            L.marker([pt.lat, pt.lng], { icon: makeNumberIcon(idx + 1, pt.tier) })
                 .addTo(routeLayer)
                 .bindPopup(`<b>Stanica #${idx + 1}</b>`);
         });
@@ -169,7 +243,7 @@
                 body: JSON.stringify({
                     points: clickedPoints,
                     params: {
-                        tempC: -2.0,
+                        tempC: parseFloat(tempSlider.value),
                         optimizeOrder: optimizeSwitch.checked
                     }
                 })
@@ -191,7 +265,7 @@
 
                 (data.markers || []).forEach(m => {
                     L.marker([m.lat, m.lng], {
-                        icon: makeNumberIcon(m.step || '•', optimizeSwitch.checked)
+                        icon: makeNumberIcon(m.step || '•', m.tier)
                     })
                     .addTo(routeLayer)
                     .bindPopup(`<b>${m.title}</b><br>${m.info || ''}`);
@@ -223,9 +297,15 @@
     optimizeSwitch.addEventListener('change', () => {
         if (clickedPoints.length >= 2) recalculateRoute();
     });
+    tempSlider.addEventListener('input', () =>{
+        tempVal.textContent = tempSlider.value + '°C';
+    });
+    tempSlider.addEventListener('change', () => {
+        if(clickedPoints.length >= 2) recalculateRoute();
+    });
 
     map.on('click', function (e) {
-        clickedPoints.push({ lat: e.latlng.lat, lng: e.latlng.lng });
+        clickedPoints.push({ lat: e.latlng.lat, lng: e.latlng.lng, tier: parseInt(tierSelect.value, 10)});
         recalculateRoute();
     });
 </script>
