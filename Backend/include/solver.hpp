@@ -19,6 +19,7 @@ struct Cvor {
     double smogInd;
 };
 
+
 struct OsmNode {
     long long id;
     double lat;
@@ -28,6 +29,7 @@ struct OsmNode {
 struct OsmEdge {
     long long to;
     double weight;
+    double faktor;
 };
 
 class SarajevoSolver {
@@ -77,18 +79,41 @@ public:
 
         for (const auto& el : elements) {
             if (el["type"].asString() == "way" && el.isMember("nodes")) {
-                const auto& nds = el["nodes"];
-                for (Json::ArrayIndex i = 0; i + 1 < nds.size(); ++i) {
-                    long long u = nds[i].asInt64();
-                    long long v = nds[i + 1].asInt64();
-                    if (osmNodes().count(u) && osmNodes().count(v)) {
-                        double dist = haversineMeters(osmNodes()[u].lat, osmNodes()[u].lng,
-                                                      osmNodes()[v].lat, osmNodes()[v].lng);
-                        osmAdj()[u].push_back({v, dist});
-                        osmAdj()[v].push_back({u, dist});
-                    }
-                }
-            }
+    // 1. Podrazumijevani faktor ako ulica nema tag "highway"
+    double faktor = 1.8;
+
+    // 2. Provjerimo da li ulica uopste ima "tags" i "highway" unutra
+    if (el.isMember("tags") && el["tags"].isMember("highway")) {
+        std::string tip = el["tags"]["highway"].asString();
+
+        if(tip == "footway" || tip == "path" || tip == "steps" || tip == "cycleway" || tip == "pedestrian" || tip == "track" || tip == "service"){
+            continue;
+        }
+
+        if (tip == "motorway" || tip == "motorway_link" || tip == "trunk" || tip == "trunk_link" || tip == "primary" || tip == "primary_link") {
+            faktor = 1.0; // Tier 1: one najvece ulice, tipa Kobilja Glava, autocesta, il ako je neko edgy onda rajlovac
+        } else if (tip == "secondary" || tip == "secondary_link") {
+            faktor = 1.3; // Tier 2: ono malo ovece ulice al eto nisu glavne
+        } else if (tip == "tertiary" || tip == "tertiary_link") {
+            faktor = 1.7; // Tier 3: one nebitne ulice i tako to
+        } else {
+            faktor = 2.2; // Tier 4: residential, sokaci, mahale i tako ta nebitna mjesta
+        }
+    }
+
+    const auto& nds = el["nodes"];
+    for (Json::ArrayIndex i = 0; i + 1 < nds.size(); ++i) {
+        long long u = nds[i].asInt64();
+        long long v = nds[i + 1].asInt64();
+        if (osmNodes().count(u) && osmNodes().count(v)) {
+            double dist = haversineMeters(osmNodes()[u].lat, osmNodes()[u].lng,
+            osmNodes()[v].lat, osmNodes()[v].lng);
+            // Spremanje obadva smjera
+            osmAdj()[u].push_back({v, dist, faktor});
+            osmAdj()[v].push_back({u, dist, faktor});
+        }
+    }
+}
         }
 
         std::cout << "[OK] Ucitano " << osmNodes().size() << " OSM cvorova i "
@@ -124,15 +149,20 @@ public:
             double clickLat;
             double clickLng;
             long long nodeId;
+            int tier = 1;
         };
 
         std::vector<Waypoint> waypoints;
         for (Json::ArrayIndex i = 0; i < input["points"].size(); ++i) {
             double lat = input["points"][i]["lat"].asDouble();
             double lng = input["points"][i]["lng"].asDouble();
+            int tier = 3;
+            if(input["points"][i].isMember("tier")){
+                tier = input["points"][i]["tier"].asInt();
+            }
             long long nid = nadjiNajbliziCvor(lat, lng);
             if (nid != -1) {
-                waypoints.push_back({static_cast<int>(i + 1), lat, lng, nid});
+                waypoints.push_back({static_cast<int>(i + 1), lat, lng, nid, tier});
             }
         }
 
@@ -151,6 +181,7 @@ public:
 
             for (size_t step = 1; step < waypoints.size(); ++step) {
                 int bestIdx = -1;
+                int bestTier = 999; // searchamo sto manji broj tkd da je dobro da je sto veci broj
                 double bestDist = std::numeric_limits<double>::max();
                 const auto& lastNode = osmNodes()[ordered.back().nodeId];
 
@@ -158,7 +189,8 @@ public:
                     if (visited[j]) continue;
                     const auto& candNode = osmNodes()[waypoints[j].nodeId];
                     double d = haversineMeters(lastNode.lat, lastNode.lng, candNode.lat, candNode.lng);
-                    if (d < bestDist) {
+                    if (waypoints[j].tier < bestTier || (waypoints[j].tier == bestTier && d < bestDist)) { //Ako ima veci prioritet i blizu je tacke
+                        bestTier = waypoints[j].tier;
                         bestDist = d;
                         bestIdx = static_cast<int>(j);
                     }
@@ -177,7 +209,7 @@ public:
 
         for (size_t i = 0; i + 1 < waypoints.size(); ++i) {
             double segMeters = 0.0;
-            auto segPath = aStar(waypoints[i].nodeId, waypoints[i + 1].nodeId, segMeters);
+            auto segPath = aStar(waypoints[i].nodeId, waypoints[i + 1].nodeId, tempC, segMeters);
             if (segPath.empty()) {
                 out["status"] = "error";
                 out["message"] = "Prekid rute izmedju stanice " + std::to_string(i + 1) +
@@ -227,6 +259,7 @@ public:
         Json::Value markers(Json::arrayValue);
         for (size_t i = 0; i < waypoints.size(); ++i) {
             Json::Value mk;
+            mk["tier"] = waypoints[i].tier;
             mk["lat"] = waypoints[i].clickLat;
             mk["lng"] = waypoints[i].clickLng;
             mk["step"] = static_cast<int>(i + 1);
@@ -294,7 +327,7 @@ private:
         return bestId;
     }
 
-    static std::vector<long long> aStar(long long startId, long long goalId, double& totalMeters) {
+    static std::vector<long long> aStar(long long startId, long long goalId, double tempC, double& totalMeters) {
         if (startId == goalId) {
             totalMeters = 0.0;
             return {startId};
@@ -306,6 +339,7 @@ private:
         std::unordered_map<long long, long long> cameFrom;
 
         gScore[startId] = 0.0;
+        double ukUd = 0.0;
         pq.push(std::make_pair(haversineMeters(osmNodes()[startId].lat, osmNodes()[startId].lng,
                                                osmNodes()[goalId].lat, osmNodes()[goalId].lng), startId));
 
@@ -314,28 +348,39 @@ private:
             pq.pop();
 
             if (current == goalId) {
-                totalMeters = gScore[goalId];
                 std::vector<long long> path;
-                for (long long curr = goalId; curr != startId; curr = cameFrom[curr]) {
-                    path.push_back(curr);
+                for(long long tren = goalId; tren != startId; tren = cameFrom[tren]){
+                    path.push_back(tren);
                 }
                 path.push_back(startId);
                 std::reverse(path.begin(), path.end());
+
+                
+                for(size_t i = 0; i + 1 < path.size(); ++i){
+                    ukUd += haversineMeters(
+                        osmNodes()[path[i]].lat, osmNodes()[path[i]].lng,
+                        osmNodes()[path[i+1]].lat, osmNodes()[path[i+1]].lng
+                    );
+                }
+                totalMeters = ukUd;
                 return path;
             }
 
             for (const auto& edge : osmAdj()[current]) {
-                double tentativeG = gScore[current] + edge.weight;
+                double ef = edge.faktor;
+                if(tempC <= 0.0 && edge.faktor > 1.0){
+                    ef += 0.5;
+                }
+                double tentativeG = gScore[current] + (edge.weight * ef);
                 if (!gScore.count(edge.to) || tentativeG < gScore[edge.to]) {
                     cameFrom[edge.to] = current;
                     gScore[edge.to] = tentativeG;
                     double h = haversineMeters(osmNodes()[edge.to].lat, osmNodes()[edge.to].lng,
-                                               osmNodes()[goalId].lat, osmNodes()[goalId].lng);
+                    osmNodes()[goalId].lat, osmNodes()[goalId].lng);
                     pq.push(std::make_pair(tentativeG + h, edge.to));
                 }
             }
         }
-        totalMeters = 0.0;
         return {};
     }
 };
