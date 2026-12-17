@@ -22,11 +22,33 @@
             font-size: 13px;
             box-shadow: 0 2px 6px rgba(0,0,0,0.5);
         }
+        #pgfooter{
+            display:block;
+            background:linear-gradient(to bottom,rgb(45,51,56),rgb(40,46,51));
+            width:100%;
+            height:100px;
+            margin-top:auto;
+            position:relative;
+            align-items:center;
+            text-align:center;
+            padding:10px 10px 10px 0;
+            color:rgb(184, 184, 184);
+        }
+        #mainContainer{
+            margin-bottom:100px;
+        }
+        body{
+            background-color:rgb(33,37,41);
+            color:rgb(245, 245, 245);
+            min-height:100vh;
+            display:flex;
+            flex-direction:column;
+        }
     </style>
 </head>
-<body class="bg-dark text-light">
+<body>
 
-<div class="container-fluid py-3">
+<div class="container-fluid py-3" id="mainContainer">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <div>
             <h3 class="mb-0">❄️ Sarajevo Winter Engine</h3>
@@ -45,6 +67,23 @@
 
     <div id="metricsRow" class="row g-2 mb-2"></div>
     <div id="map"></div>
+</div>
+<div id="pgfooter">
+    <p>
+        Copyright (c) 2026 cimi cenga 
+    </p>
+    <p style="font-size:10px;margin-bottom:10px">
+        Permission is hereby granted, free of charge, to any person obtaining a copy
+        of this software and associated documentation files (the "Software"), to deal
+        in the Software without restriction, including without limitation the rights
+        to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+        copies of the Software, and to permit persons to whom the Software is
+        furnished to do so, subject to the following conditions:
+
+        The above copyright notice and this permission notice shall be included in all
+        copies or substantial portions of the Software.
+    </p>
+
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
