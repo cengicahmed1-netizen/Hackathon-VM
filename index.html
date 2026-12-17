@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="bs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sarajevo Winter Monitor</title>
+    <link href="style.css" rel="stylesheet">
+    <link href="bootstrap.min.css" rel="stylesheet">
+    <style>
+        #map { height: 74vh; width: 100%; border-radius: 8px; cursor: crosshair; }
+        .step-badge {
+            background: #0d6efd;
+            color: white;
+            border: 2px solid white;
+            border-radius: 50%;
+            width: 26px;
+            height: 26px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 13px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+        }
+        #pgfooter{
+            display:block;
+            background:linear-gradient(to bottom,rgb(45,51,56),rgb(40,46,51));
+            width:100%;
+            height:100px;
+            margin-top:auto;
+            position:relative;
+            align-items:center;
+            text-align:center;
+            padding:10px 10px 10px 0;
+            color:rgb(184, 184, 184);
+        }
+        #mainContainer{
+            margin-bottom:100px;
+        }
+        body{
+            background-color:rgb(33,37,41);
+            color:rgb(245, 245, 245);
+            min-height:100vh;
+            display:flex;
+            flex-direction:column;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid py-3" id="mainContainer">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div>
+            <h3 class="mb-0">❄️ Sarajevo Winter Engine</h3>
+            <small class="text-secondary" id="statusText">Klikći po mapi da dodaješ stanice (2 ili više tačaka).</small>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-3">
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="optimizeSwitch">
+                <label class="form-check-label small" for="optimizeSwitch">Optimizuj redoslijed (TSP)</label>
+            </div>
+            <button id="undoBtn" class="btn btn-sm btn-outline-warning">Vrati zadnju</button>
+            <button id="clearBtn" class="btn btn-sm btn-outline-light">Očisti rutu</button>
+            <span class="badge bg-success">Backend: C++ Drogon Connected</span>
+        </div>
+    </div>
+
+    <div id="metricsRow" class="row g-2 mb-2"></div>
+    <div id="map"></div>
+</div>
+<div id="pgfooter">
+    <p>
+        Copyright (c) 2026 cimi cenga 
+    </p>
+    <p style="font-size:10px;margin-bottom:10px">
+        Permission is hereby granted, free of charge, to any person obtaining a copy
+        of this software and associated documentation files (the "Software"), to deal
+        in the Software without restriction, including without limitation the rights
+        to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+        copies of the Software, and to permit persons to whom the Software is
+        furnished to do so, subject to the following conditions:
+
+        The above copyright notice and this permission notice shall be included in all
+        copies or substantial portions of the Software.
+    </p>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    const map = L.map('map').setView([43.8563, 18.4131], 13);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    // Fiksne mjerne tacke (/api/nodes)
+    fetch('/api/nodes')
+        .then(res => res.json())
+        .then(nodes => {
+            nodes.forEach(node => {
+                const color = node.smog > 180 ? 'red' : 'orange';
+                L.circleMarker([node.lat, node.lon], {
+                    radius: 9,
+                    color: color,
+                    fillOpacity: 0.8
+                })
+                .addTo(map)
+                .bindPopup(`
+                    <b>${node.name}</b><br>
+                    Nadmorska visina: ${node.elevation}m<br>
+                    Smog (AQI): ${node.smog}<br>
+                    Rizik poledice: ${(node.iceRisk * 100).toFixed(0)}%
+                `);
+            });
+        })
+        .catch(err => console.error("Greska pri ucitavanju /api/nodes:", err));
+
+    let clickedPoints = [];
+    const routeLayer = L.layerGroup().addTo(map);
+    const statusText = document.getElementById('statusText');
+    const metricsRow = document.getElementById('metricsRow');
+    const optimizeSwitch = document.getElementById('optimizeSwitch');
+
+    function makeNumberIcon(num, isOptimized) {
+        const bg = isOptimized ? '#198754' : '#0d6efd';
+        return L.divIcon({
+            className: '',
+            html: `<div class="step-badge" style="background:${bg}">${num}</div>`,
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+        });
+    }
+
+    function renderTemporaryMarkers() {
+        routeLayer.clearLayers();
+        clickedPoints.forEach((pt, idx) => {
+            L.marker([pt.lat, pt.lng], { icon: makeNumberIcon(idx + 1, false) })
+                .addTo(routeLayer)
+                .bindPopup(`<b>Stanica #${idx + 1}</b>`);
+        });
+    }
+
+    function resetRoute() {
+        clickedPoints = [];
+        routeLayer.clearLayers();
+        metricsRow.innerHTML = '';
+        statusText.textContent = 'Klikći po mapi da dodaješ stanice (2 ili više tačaka).';
+    }
+
+    async function recalculateRoute() {
+        if (clickedPoints.length === 0) {
+            resetRoute();
+            return;
+        }
+        if (clickedPoints.length === 1) {
+            renderTemporaryMarkers();
+            metricsRow.innerHTML = '';
+            statusText.textContent = 'Start postavljen. Dodaj još tačaka na mapu...';
+            return;
+        }
+
+        statusText.textContent = 'Računam A* rutu kroz ' + clickedPoints.length + ' tačaka...';
+
+        try {
+            const res = await fetch('/api/solve', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    points: clickedPoints,
+                    params: {
+                        tempC: -2.0,
+                        optimizeOrder: optimizeSwitch.checked
+                    }
+                })
+            });
+
+            const data = await res.json();
+            routeLayer.clearLayers();
+
+            if (data.status === 'ok') {
+                statusText.textContent = data.message;
+
+                (data.paths || []).forEach(p => {
+                    L.polyline(p.coords, {
+                        color: p.color || '#00d2ff',
+                        weight: p.weight || 5,
+                        opacity: 0.9
+                    }).addTo(routeLayer);
+                });
+
+                (data.markers || []).forEach(m => {
+                    L.marker([m.lat, m.lng], {
+                        icon: makeNumberIcon(m.step || '•', optimizeSwitch.checked)
+                    })
+                    .addTo(routeLayer)
+                    .bindPopup(`<b>${m.title}</b><br>${m.info || ''}`);
+                });
+
+                metricsRow.innerHTML = (data.metrics || []).map(m => `
+                    <div class="col-auto">
+                        <div class="bg-secondary bg-opacity-25 border border-secondary rounded px-3 py-1">
+                            <small class="text-secondary d-block">${m.label}</small>
+                            <strong>${m.value}</strong>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                renderTemporaryMarkers();
+                statusText.textContent = 'Greška: ' + data.message;
+            }
+        } catch (err) {
+            console.error('Greska pri pozivu /api/solve:', err);
+            statusText.textContent = 'Greška u komunikaciji sa C++ serverom.';
+        }
+    }
+
+    document.getElementById('clearBtn').addEventListener('click', resetRoute);
+    document.getElementById('undoBtn').addEventListener('click', () => {
+        clickedPoints.pop();
+        recalculateRoute();
+    });
+    optimizeSwitch.addEventListener('change', () => {
+        if (clickedPoints.length >= 2) recalculateRoute();
+    });
+
+    map.on('click', function (e) {
+        clickedPoints.push({ lat: e.latlng.lat, lng: e.latlng.lng });
+        recalculateRoute();
+    });
+</script>
+</body>
+</html>
