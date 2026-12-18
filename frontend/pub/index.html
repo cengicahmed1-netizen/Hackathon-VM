@@ -88,6 +88,18 @@
                 <input type="range" id = "tempSlider" min = "-20" max = "35" value="-2" class="form-range" style="width: 90px">
                 <span class="badge bg-info text-dark" id = "tempVal">-2°C</span>
             </div>
+            <div class="d-flex align-items-center gap-2 mt-2">
+                <label for = "vehicleCountSelect" class="form-label mb-0 small">Flota: </label>
+                <select id="vehicleCountSelect" class="form-select form-select-sm" style="width: auto;">
+                    <option value="1">1 vozilo</option>
+                    <option value="2">2 vozila</option>
+                    <option value="3" selected>3 vozila</option>
+                    <option value="5">5 vozila</option>
+                    <option value="10">10 vozila</option>
+                    <option value="20">20 vozila</option>
+                    <option value="35">35 vozila</option>
+                </select>
+            </div>
             <span class="badge bg-success">Backend: C++ Drogon Connected</span>
         </div>
     </div>
@@ -199,8 +211,8 @@
 
     let clickedPoints = [];
     const routeLayer = L.layerGroup().addTo(map);
-    let svekoord = [];
-    let grtalicamarker = null;
+    let sverute = [];
+    let grtalicamarkeri = [];
     let animfrejmID = null;
     const playBtn = document.getElementById('playBtn');
     const poiLayer = L.layerGroup().addTo(map);
@@ -233,6 +245,7 @@
     const tierSelect = document.getElementById('tierSelect');
     const tempSlider = document.getElementById('tempSlider');
     const tempVal = document.getElementById('tempVal');
+    const vehicleCountSelect = document.getElementById('vehicleCountSelect');
 
     function makeNumberIcon(num, tier) {
         let bg = '#0d6efd';
@@ -257,7 +270,7 @@
 
     function resetRoute() {
         gasiGrtalicu();
-        svekoord = [];
+        sverute = [];
         playBtn.disabled = true;
         clickedPoints = [];
         routeLayer.clearLayers();
@@ -272,14 +285,12 @@
             cancelAnimationFrame(animfrejmID);
             animfrejmID=null;
         }
-        if(grtalicamarker){
-            map.removeLayer(grtalicamarker);
-            grtalicamarker = null;
-        }
+        grtalicamarkeri.forEach(m => map.removeLayer(m));
+        grtalicamarkeri = [];
     }
 
     function paliMasinu(){
-        if(svekoord.length < 2) return;
+        if(sverute.length === 0) return;
         gasiGrtalicu();
 
         const ikonaGrtalice=L.divIcon({
@@ -289,27 +300,44 @@
             iconAnchor: [14, 14]
         });
 
-        grtalicamarker = L.marker(svekoord[0], {icon: ikonaGrtalice, zIndexOffset: 1000}).addTo(map);
-        const ocisceno = L.polyline([svekoord[0]], {
+       const aktivnaVozila = sverute.filter(r => r.coords && r.coords.length >= 2).map(r =>{
+        const marker = L.marker(r.coords[0], {icon: ikonaGrtalice, zIndexOffset:1000}).addTo(map);
+        grtalicamarkeri.push(marker);
+
+        const ocisceno = L.polyline([r.coords[0]], {
             color: '#22c55e',
             weight: 6,
-            opacity: 0.95
+            opacity: 0.95 
         }).addTo(routeLayer);
-
-        let i = 0;
-        const step = Math.max(1, Math.floor(svekoord.length / 250)); // da bude negdje oko 4 sekunde
+        const step = Math.max(1, Math.floor(r.coords.length / 250));
+        return {coords: r.coords, marker, ocisceno, i: 0, step, done:false};
+       });
 
         function okvir(){
-            i+=step;
-            if(i >= svekoord.length){
-                grtalicamarker.setLatLng(svekoord[svekoord.length-1]);
-                ocisceno.setLatLngs(svekoord);
-                animfrejmID=null;
-                return;
+            let josgoni = false;
+
+            aktivnaVozila.forEach(v => {
+                if(v.done) return;
+                v.i += v.step;
+
+                if(v.i >= v.coords.length){
+                    v.marker.setLatLng(v.coords[v.coords.length - 1]);
+                    v.ocisceno.setLatLngs(v.coords);
+                    v.done = true;
+                }
+                else{
+                    v.marker.setLatLng(v.coords[v.i]);
+                    v.ocisceno.setLatLngs(v.coords.slice(0, v.i + 1));
+                    josgoni = true;
+                }
+            });
+
+            if(josgoni){
+                animfrejmID = requestAnimationFrame(okvir);
             }
-            grtalicamarker.setLatLng(svekoord[i]);
-            ocisceno.setLatLngs(svekoord.slice(0, i+1));
-            animfrejmID=requestAnimationFrame(okvir);
+            else{
+                animfrejmID = null;
+            }
         }
         animfrejmID = requestAnimationFrame(okvir);
     }
@@ -337,7 +365,8 @@
                     blocked: blokiraneZone,
                     params: {
                         tempC: parseFloat(tempSlider.value),
-                        optimizeOrder: optimizeSwitch.checked
+                        optimizeOrder: optimizeSwitch.checked,
+                        vehicleCount: parseInt(vehicleCountSelect.value, 10)
                     }
                 })
             });
@@ -348,18 +377,20 @@
             if (data.status === 'ok') {
                 statusText.textContent = data.message;
                 gasiGrtalicu();
-                svekoord=[];
+                sverute=[];
 
                 (data.paths || []).forEach(p => {
-                    svekoord = svekoord.concat(p.coords);
+                    if(p.coords && p.coords.length >= 2){
+                        sverute.push({coords: p.coords, color: p.color || '#00d2ff'})
+                    }
                     L.polyline(p.coords, {
                         color: p.color || '#00d2ff',
                         weight: p.weight || 5,
-                        opacity: 0.9
+                        opacity: p.opacity !== undefined ? p.opacity:0.9
                     }).addTo(routeLayer);
                 });
 
-                playBtn.disabled = svekoord.length < 2;
+                playBtn.disabled = sverute.length === 0;
 
                 (data.markers || []).forEach(m => {
                     L.marker([m.lat, m.lng], {
@@ -387,6 +418,7 @@
         }
     }
 
+
     document.getElementById('clearBtn').addEventListener('click', resetRoute);
     document.getElementById('undoBtn').addEventListener('click', () => {
         clickedPoints.pop();
@@ -407,6 +439,9 @@
         blockModeBtn.textContent = blovkMode ? '🚧 Blokada: ON' : '🚧 Blokada: OFF';
         blockModeBtn.classList.toggle('btn-danger', blovkMode);
         blockModeBtn.classList.toggle('btn-outline-danger', !blovkMode);
+    });
+    vehicleCountSelect.addEventListener('change', () => {
+        if(clickedPoints.length >= 2) recalculateRoute();
     });
 
     map.on('click', function (e) {

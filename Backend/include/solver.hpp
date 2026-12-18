@@ -137,11 +137,14 @@ public:
 
         double tempC = -2.0;
         bool optimizeOrder = false;
+        int brVozila = 1;
         if (input.isMember("params")) {
             if (input["params"].isMember("tempC"))
                 tempC = input["params"]["tempC"].asDouble();
             if (input["params"].isMember("optimizeOrder"))
                 optimizeOrder = input["params"]["optimizeOrder"].asBool();
+            if(input["params"].isMember("vehicleCount"))
+                brVozila = std::max(1, std::min(35, input["params"]["vehicleCount"].asInt()));
         }
 
         std::unordered_set<long long> blokiraniCvorovi;
@@ -193,120 +196,190 @@ public:
         }
 
         // 2. Opciona TSP optimizacija redoslijeda (Nearest Neighbor od prve tacke)
-        if (optimizeOrder && waypoints.size() > 2) {
-            std::vector<Waypoint> ordered;
-            std::vector<bool> visited(waypoints.size(), false);
-            ordered.push_back(waypoints[0]);
-            visited[0] = true;
-
-            for (size_t step = 1; step < waypoints.size(); ++step) {
-                int bestIdx = -1;
-                int bestTier = 999; // searchamo sto manji broj tkd da je dobro da je sto veci broj
-                double bestDist = std::numeric_limits<double>::max();
-                const auto& lastNode = osmNodes()[ordered.back().nodeId];
-
-                for (size_t j = 1; j < waypoints.size(); ++j) {
-                    if (visited[j]) continue;
-                    const auto& candNode = osmNodes()[waypoints[j].nodeId];
-                    double d = haversineMeters(lastNode.lat, lastNode.lng, candNode.lat, candNode.lng);
-                    if (waypoints[j].tier < bestTier || (waypoints[j].tier == bestTier && d < bestDist)) { //Ako ima veci prioritet i blizu je tacke
-                        bestTier = waypoints[j].tier;
-                        bestDist = d;
-                        bestIdx = static_cast<int>(j);
-                    }
-                }
-                if (bestIdx != -1) {
-                    visited[bestIdx] = true;
-                    ordered.push_back(waypoints[bestIdx]);
-                }
-            }
-            waypoints = ordered;
+            // 2. Podjela stanica po floti (waypoints[0] je baza / start za sva vozila)
+        int activeVehicleLimit = std::min(brVozila, static_cast<int>(waypoints.size()) - 1);
+        std::vector<std::vector<Waypoint>> fleetRoutes(activeVehicleLimit);
+        for (int v = 0; v < activeVehicleLimit; ++v) {
+            fleetRoutes[v].push_back(waypoints[0]);
         }
 
-        // 3. Racunanje A* segmenata izmedju svake dvije uzastopne tacke
-        std::vector<long long> fullPath;
-        double totalMeters = 0.0;
+        // Uzmi sve ciljeve osim baze
+        std::vector<Waypoint> targets(waypoints.begin() + 1, waypoints.end());
 
-        for (size_t i = 0; i + 1 < waypoints.size(); ++i) {
-            double segMeters = 0.0;
-            auto segPath = aStar(waypoints[i].nodeId, waypoints[i + 1].nodeId, tempC, blokiraniCvorovi, segMeters);
-            if (segPath.empty()) {
-                out["status"] = "error";
-                out["message"] = "Prekid rute izmedju stanice " + std::to_string(i + 1) +
-                                 " i " + std::to_string(i + 2) + ".";
-                return out;
-            }
-            totalMeters += segMeters;
-            if (i == 0) {
-                fullPath.insert(fullPath.end(), segPath.begin(), segPath.end());
+        if (optimizeOrder && targets.size() > 1) {
+            // Prvo sortiraj po prioritetu (Tier 1 -> Tier 2 -> Tier 3)
+            std::stable_sort(targets.begin(), targets.end(), [](const Waypoint& a, const Waypoint& b) {
+                return a.tier < b.tier;
+            });
+        }
+
+        if (activeVehicleLimit == 1) {
+            // Jedno vozilo: Nearest Neighbor unutar istog Tier-a
+            if (optimizeOrder && targets.size() > 1) {
+                std::vector<bool> used(targets.size(), false);
+                for (size_t step = 0; step < targets.size(); ++step) {
+                    int bestIdx = -1;
+                    int bestTier = 999;
+                    double bestDist = std::numeric_limits<double>::max();
+                    const auto& lastNode = osmNodes()[fleetRoutes[0].back().nodeId];
+
+                    for (size_t j = 0; j < targets.size(); ++j) {
+                        if (used[j]) continue;
+                        const auto& candNode = osmNodes()[targets[j].nodeId];
+                        double d = haversineMeters(lastNode.lat, lastNode.lng, candNode.lat, candNode.lng);
+                        if (targets[j].tier < bestTier || (targets[j].tier == bestTier && d < bestDist)) {
+                            bestTier = targets[j].tier;
+                            bestDist = d;
+                            bestIdx = static_cast<int>(j);
+                        }
+                    }
+                    if (bestIdx != -1) {
+                        used[bestIdx] = true;
+                        fleetRoutes[0].push_back(targets[bestIdx]);
+                    }
+                }
             } else {
-                // Preskoci prvi cvor segmenta da se ne duplira spojna raskrsnica
-                fullPath.insert(fullPath.end(), segPath.begin() + 1, segPath.end());
+                fleetRoutes[0].insert(fleetRoutes[0].end(), targets.begin(), targets.end());
+            }
+        } else {
+            // Vise vozila: svaku stanicu dodijeli najblizem vozilu (uz 500m kaznu po stanici radi balansa)
+            for (const auto& t : targets) {
+                int bestV = 0;
+                double bestScore = std::numeric_limits<double>::max();
+                const auto& tNode = osmNodes()[t.nodeId];
+
+                for (int v = 0; v < activeVehicleLimit; ++v) {
+                    const auto& lastNode = osmNodes()[fleetRoutes[v].back().nodeId];
+                    double dist = haversineMeters(lastNode.lat, lastNode.lng, tNode.lat, tNode.lng);
+                    double loadPenalty = (fleetRoutes[v].size() - 1) * 500.0;
+                    double score = dist + loadPenalty;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestV = v;
+                    }
+                }
+                fleetRoutes[bestV].push_back(t);
+            }
+        }
+
+        // 3. Racunanje A* ruta za svako vozilo posebno
+        const std::vector<std::string> palette = {
+            "#00d2ff", "#00ff9d", "#f59e0b", "#ec4899", "#a855f7",
+            "#38bdf8", "#fb7185", "#4ade80", "#facc15", "#f97316"
+        };
+
+        Json::Value paths(Json::arrayValue);
+        Json::Value markers(Json::arrayValue);
+        Json::Value fleetSummary(Json::arrayValue);
+
+        // Marker za bazu (depot)
+        {
+            Json::Value mk;
+            mk["lat"] = waypoints[0].clickLat;
+            mk["lng"] = waypoints[0].clickLng;
+            mk["step"] = 0;
+            mk["tier"] = waypoints[0].tier;
+            mk["vehicle"] = 0;
+            mk["title"] = "Baza (Start flote)";
+            mk["info"] = "Polazna tacka za " + std::to_string(activeVehicleLimit) + " vozila";
+            markers.append(mk);
+        }
+
+        double totalFleetMeters = 0.0;
+        size_t totalNodes = 0;
+        int failedSegments = 0;
+
+        for (int v = 0; v < activeVehicleLimit; ++v) {
+            const auto& routeWps = fleetRoutes[v];
+            if (routeWps.size() < 2) continue;
+
+            std::vector<long long> fullPath;
+            double vMeters = 0.0;
+
+            for (size_t i = 0; i + 1 < routeWps.size(); ++i) {
+                double segMeters = 0.0;
+                auto segPath = aStar(routeWps[i].nodeId, routeWps[i + 1].nodeId, tempC, blokiraniCvorovi, segMeters);
+                if (segPath.empty()) {
+                    failedSegments++;
+                    continue;
+                }
+                vMeters += segMeters;
+                if (fullPath.empty()) {
+                    fullPath.insert(fullPath.end(), segPath.begin(), segPath.end());
+                } else {
+                    fullPath.insert(fullPath.end(), segPath.begin() + 1, segPath.end());
+                }
+            }
+
+            if (!fullPath.empty()) {
+                std::string color = palette[v % palette.size()];
+                Json::Value routeObj;
+                routeObj["vehicleId"] = v + 1;
+                routeObj["color"] = color;
+                routeObj["weight"] = (activeVehicleLimit > 10) ? 3 : 5;
+                routeObj["opacity"] = (activeVehicleLimit > 10) ? 0.65 : 0.9;
+
+                Json::Value coords(Json::arrayValue);
+                for (long long id : fullPath) {
+                    Json::Value pt(Json::arrayValue);
+                    pt.append(osmNodes()[id].lat);
+                    pt.append(osmNodes()[id].lng);
+                    coords.append(pt);
+                }
+                routeObj["coords"] = coords;
+                paths.append(routeObj);
+
+                Json::Value fInfo;
+                fInfo["id"] = v + 1;
+                fInfo["color"] = color;
+                fInfo["stops"] = static_cast<int>(routeWps.size() - 1);
+                char vBuf[32];
+                std::snprintf(vBuf, sizeof(vBuf), "%.2f km", vMeters / 1000.0);
+                fInfo["distance"] = std::string(vBuf);
+                fleetSummary.append(fInfo);
+
+                totalFleetMeters += vMeters;
+                totalNodes += fullPath.size();
+            }
+
+            for (size_t i = 1; i < routeWps.size(); ++i) {
+                Json::Value mk;
+                mk["lat"] = routeWps[i].clickLat;
+                mk["lng"] = routeWps[i].clickLng;
+                mk["step"] = static_cast<int>(i);
+                mk["tier"] = routeWps[i].tier;
+                mk["vehicle"] = v + 1;
+                mk["title"] = "V" + std::to_string(v + 1) + " • Stanica " + std::to_string(i);
+                mk["info"] = "Kliknuta kao #" + std::to_string(routeWps[i].originalIdx) +
+                             " (Tier " + std::to_string(routeWps[i].tier) + ")";
+                markers.append(mk);
             }
         }
 
         out["status"] = "ok";
-        out["message"] = optimizeOrder
-            ? "Optimizovan redoslijed obilaska (" + std::to_string(waypoints.size()) + " tacaka)"
-            : "Multi-stop ruta izracunata (" + std::to_string(waypoints.size()) + " tacaka)";
+        out["message"] = "Flota: " + std::to_string(activeVehicleLimit) + " vozila rasporedjeno na " +
+                         std::to_string(targets.size()) + " stanica" +
+                         (failedSegments > 0 ? (" • " + std::to_string(failedSegments) + " nedostupnih segmenata") : "");
 
         // Metrike
         Json::Value metrics(Json::arrayValue);
-        Json::Value m1;
-        m1["label"] = "Ukupna udaljenost";
-        char buf[32];
-        std::snprintf(buf, sizeof(buf), "%.2f km", totalMeters / 1000.0);
-        m1["value"] = std::string(buf);
-        metrics.append(m1);
+        auto addMetric = [&](const std::string& label, const std::string& val) {
+            Json::Value m;
+            m["label"] = label;
+            m["value"] = val;
+            metrics.append(m);
+        };
+        char totBuf[32];
+        std::snprintf(totBuf, sizeof(totBuf), "%.2f km", totalFleetMeters / 1000.0);
+        addMetric("Ukupna udaljenost", std::string(totBuf));
+        addMetric("Aktivnih vozila", std::to_string(activeVehicleLimit));
+        addMetric("Stanica (ciljeva)", std::to_string(targets.size()));
+        addMetric("Prosj. rizik leda", std::to_string(static_cast<int>(getrizikled(540.0, tempC) * 100)) + "%");
 
-        Json::Value m2;
-        m2["label"] = "Broj stanica";
-        m2["value"] = std::to_string(waypoints.size());
-        metrics.append(m2);
-
-        Json::Value m3;
-        m3["label"] = "Cvorova na ruti";
-        m3["value"] = std::to_string(fullPath.size());
-        metrics.append(m3);
-
-        Json::Value m4;
-        m4["label"] = "Prosj. rizik leda";
-        m4["value"] = std::to_string(static_cast<int>(getrizikled(540.0, tempC) * 100)) + "%";
-        metrics.append(m4);
         out["metrics"] = metrics;
-
-        // Markeri sa rednim brojem posjete
-        Json::Value markers(Json::arrayValue);
-        for (size_t i = 0; i < waypoints.size(); ++i) {
-            Json::Value mk;
-            mk["tier"] = waypoints[i].tier;
-            mk["lat"] = waypoints[i].clickLat;
-            mk["lng"] = waypoints[i].clickLng;
-            mk["step"] = static_cast<int>(i + 1);
-            mk["title"] = (i == 0) ? "1. Start"
-                        : (i + 1 == waypoints.size()) ? (std::to_string(i + 1) + ". Cilj")
-                        : (std::to_string(i + 1) + ". Stanica");
-            mk["info"] = "Kliknuta kao #" + std::to_string(waypoints[i].originalIdx);
-            markers.append(mk);
-        }
         out["markers"] = markers;
-
-        // Koordinate kompletne rute
-        Json::Value paths(Json::arrayValue);
-        Json::Value routeObj;
-        routeObj["color"] = optimizeOrder ? "#00ff9d" : "#00d2ff";
-        routeObj["weight"] = 5;
-
-        Json::Value coords(Json::arrayValue);
-        for (long long id : fullPath) {
-            Json::Value pt(Json::arrayValue);
-            pt.append(osmNodes()[id].lat);
-            pt.append(osmNodes()[id].lng);
-            coords.append(pt);
-        }
-        routeObj["coords"] = coords;
-        paths.append(routeObj);
         out["paths"] = paths;
+        out["fleet"] = fleetSummary;
 
         return out;
     }
