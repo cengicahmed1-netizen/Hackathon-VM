@@ -82,7 +82,8 @@
                 <option value="2">Tier 2(Škola)</option>
                 <option value="3" selected>Tier 3(Ostalo)</option>
             </select>
-            <button id="playBtn" class="btn btn-sm btn-success" disabled>▶ Pokreni grtalicu</button>
+            <button id="playBtn" class="btn btn-sm btn-success" disabled>▶ Pokreni flotu</button>
+            <button id="demoBtn" class="btn btn-sm btn-primary">🎬 Demo</button>
 
             <div class="d-flex align-items-center gap-2">
                 <input type="range" id = "tempSlider" min = "-20" max = "35" value="-2" class="form-range" style="width: 90px">
@@ -90,7 +91,7 @@
             </div>
             <div class="d-flex align-items-center gap-2 mt-2">
                 <label for = "vehicleCountSelect" class="form-label mb-0 small">Flota: </label>
-                <select id="vehicleCountSelect" class="form-select form-select-sm" style="width: auto;">
+                <select id="vehicleCountSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width: auto;">
                     <option value="1">1 vozilo</option>
                     <option value="2">2 vozila</option>
                     <option value="3" selected>3 vozila</option>
@@ -105,6 +106,7 @@
     </div>
 
     <div id="metricsRow" class="row g-2 mb-2"></div>
+    <div id="fleetLegend" class="d-flex flex-wrap gap-2 mb-2"></div>
     <div id="map"></div>
 </div>
 <div id="pgfooter">
@@ -241,6 +243,7 @@
     });
     const statusText = document.getElementById('statusText');
     const metricsRow = document.getElementById('metricsRow');
+    const fleetLegend = document.getElementById('fleetLegend');
     const optimizeSwitch = document.getElementById('optimizeSwitch');
     const tierSelect = document.getElementById('tierSelect');
     const tempSlider = document.getElementById('tempSlider');
@@ -305,7 +308,7 @@
         grtalicamarkeri.push(marker);
 
         const ocisceno = L.polyline([r.coords[0]], {
-            color: '#22c55e',
+            color: r.color || '#22c55e',
             weight: 6,
             opacity: 0.95 
         }).addTo(routeLayer);
@@ -350,6 +353,7 @@
         if (clickedPoints.length === 1) {
             renderTemporaryMarkers();
             metricsRow.innerHTML = '';
+            fleetLegend.innerHTML = '';
             statusText.textContent = 'Start postavljen. Dodaj još tačaka na mapu...';
             return;
         }
@@ -408,6 +412,15 @@
                         </div>
                     </div>
                 `).join('');
+
+                fleetLegend.innerHTML = (data.fleet || []).map(v => `
+            <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border border-secondary rounded px-2 py-1 small">
+                <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v.color};"></span>
+                <strong>V${v.id}</strong>
+                <span class="text-secondary">(${v.stops} st.)</span>
+                <span>${v.distance}</span>
+            </div>
+            `).join('');
             } else {
                 renderTemporaryMarkers();
                 statusText.textContent = 'Greška: ' + data.message;
@@ -423,6 +436,32 @@
     document.getElementById('undoBtn').addEventListener('click', () => {
         clickedPoints.pop();
         recalculateRoute();
+    });
+
+    document.getElementById('demoBtn').addEventListener('click', () => {
+        gasiGrtalicu();
+        optimizeSwitch.checked= true;
+        tempSlider.value = -6;
+        tempVal.textContent= '-6°C'
+        vehicleCountSelect.value = '3';
+
+        clickedPoints = [
+            // Baza (Pofalići / centar)
+        { lat: 43.8555, lng: 18.3955, tier: 3, name: 'Baza KJKP Rad' },
+        // Tier 1 - Bolnice
+        { lat: 43.869171, lng: 18.415607, tier: 1, name: 'KCUS' },
+        { lat: 43.858695, lng: 18.408397, tier: 1, name: 'Opća bolnica „Prim. dr. Abdulah Nakaš“' },
+        { lat: 43.85760,  lng: 18.43192,  tier: 1, name: 'Dom zdravlja Stari Grad' },
+        // Tier 2 - Škole
+        { lat: 43.857160, lng: 18.423654, tier: 2, name: 'Prva gimnazija' },
+        { lat: 43.852773, lng: 18.390555, tier: 2, name: 'Treća gimnazija' },
+        { lat: 43.831373, lng: 18.343316, tier: 2, name: 'Peta gimnazija' },
+        { lat: 43.876234, lng: 18.408848, tier: 2, name: 'Srednja medicinska škola - Jezero' }
+    ];
+    blokiraneZone = [{ lat: 43.8575, lng: 18.4085, radiusM: 50 }];
+    renderBlockedZones();
+    map.setView([43.8563, 18.405], 13);
+    recalculateRoute();
     });
     optimizeSwitch.addEventListener('change', () => {
         if (clickedPoints.length >= 2) recalculateRoute();

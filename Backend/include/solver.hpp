@@ -351,15 +351,15 @@ public:
                 mk["vehicle"] = v + 1;
                 mk["title"] = "V" + std::to_string(v + 1) + " • Stanica " + std::to_string(i);
                 mk["info"] = "Kliknuta kao #" + std::to_string(routeWps[i].originalIdx) +
-                             " (Tier " + std::to_string(routeWps[i].tier) + ")";
+                " (Tier " + std::to_string(routeWps[i].tier) + ")";
                 markers.append(mk);
             }
         }
 
         out["status"] = "ok";
         out["message"] = "Flota: " + std::to_string(activeVehicleLimit) + " vozila rasporedjeno na " +
-                         std::to_string(targets.size()) + " stanica" +
-                         (failedSegments > 0 ? (" • " + std::to_string(failedSegments) + " nedostupnih segmenata") : "");
+        std::to_string(targets.size()) + " stanica" +
+        (failedSegments > 0 ? (" • " + std::to_string(failedSegments) + " nedostupnih segmenata") : "");
 
         // Metrike
         Json::Value metrics(Json::arrayValue);
