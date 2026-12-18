@@ -8,6 +8,7 @@
 #include <queue>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 #include <iostream>
 
 struct Cvor {
@@ -143,6 +144,25 @@ public:
                 optimizeOrder = input["params"]["optimizeOrder"].asBool();
         }
 
+        std::unordered_set<long long> blokiraniCvorovi;
+        int brojblokiranihZona = 0;
+        if(input.isMember("blocked") && input["blocked"].isArray()){
+            for(const auto& b : input["blocked"]){
+                if(!b.isMember("lat") || !b.isMember("lng")) continue;
+                double bLat = b["lat"].asDouble();
+                double bLang = b["lng"].asDouble();
+                double radiusM = b.isMember("radiusM") ? b["radiusM"].asDouble(): 50.0;
+                brojblokiranihZona++;
+
+                for(const auto& [id, node] : osmNodes()){
+                    if(osmAdj().find(id) == osmAdj().end()) continue;
+                    if(haversineMeters(bLat, bLang, node.lat, node.lng) <= radiusM){
+                        blokiraniCvorovi.insert(id);
+                    }
+                }
+            }
+        }
+
         // 1. Snapping svih kliknutih tacaka na najblize OSM raskrsnice
         struct Waypoint {
             int originalIdx;
@@ -209,7 +229,7 @@ public:
 
         for (size_t i = 0; i + 1 < waypoints.size(); ++i) {
             double segMeters = 0.0;
-            auto segPath = aStar(waypoints[i].nodeId, waypoints[i + 1].nodeId, tempC, segMeters);
+            auto segPath = aStar(waypoints[i].nodeId, waypoints[i + 1].nodeId, tempC, blokiraniCvorovi, segMeters);
             if (segPath.empty()) {
                 out["status"] = "error";
                 out["message"] = "Prekid rute izmedju stanice " + std::to_string(i + 1) +
@@ -327,7 +347,11 @@ private:
         return bestId;
     }
 
-    static std::vector<long long> aStar(long long startId, long long goalId, double tempC, double& totalMeters) {
+    static std::vector<long long> aStar(long long startId, long long goalId, double tempC, const std::unordered_set<long long>& blokiraniCvorovi, double& totalMeters) {
+        if(blokiraniCvorovi.count(startId) || blokiraniCvorovi.count(goalId)){
+            totalMeters = 0.0;
+            return{};
+        }
         if (startId == goalId) {
             totalMeters = 0.0;
             return {startId};
@@ -367,6 +391,7 @@ private:
             }
 
             for (const auto& edge : osmAdj()[current]) {
+                if(blokiraniCvorovi.count(edge.to)) continue;
                 double ef = edge.faktor;
                 if(tempC <= 0.0 && edge.faktor > 1.0){
                     ef += 0.5;

@@ -76,6 +76,7 @@
             </div>
             <button id="undoBtn" class="btn btn-sm btn-outline-warning">Vrati zadnju</button>
             <button id="clearBtn" class="btn btn-sm btn-outline-light">Očisti rutu</button>
+            <button id="blockModeBtn" class="btn btn-sm btn-outline-danger">🚧 Blokada: OFF</button>
             <select id="tierSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width: auto">
                 <option value="1">Tier 1(Bolnica)</option>
                 <option value="2">Tier 2(Škola)</option>
@@ -161,6 +162,40 @@
     { name: 'Četvrta gimnazija', lat: 43.829512, lng: 18.306870, tier: 2, type: 'school' },
     { name: 'Srednja tehnička škola grafičkih tehnologija, dizajna i multimedije', lat: 43.831145, lng: 18.306098, tier: 2, type: 'school' }
 ];
+    const blockedLayer = L.layerGroup().addTo(map);
+    let blokiraneZone = [];
+    let blovkMode = false;
+    const blockModeBtn = document.getElementById('blockModeBtn');
+
+    function renderBlockedZones() {
+    blockedLayer.clearLayers();
+    blokiraneZone.forEach((b, idx) => {
+        L.circle([b.lat, b.lng], {
+            radius: b.radiusM,
+            color: '#ef4444',
+            fillColor: '#ef4444',
+            fillOpacity: 0.25,
+            weight: 2
+        }).addTo(blockedLayer);
+
+        L.marker([b.lat, b.lng], {
+            icon: L.divIcon({
+                className: '',
+                html: '<div style="font-size:20px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));">🚧</div>',
+                iconSize: [24, 24],
+                iconAnchor: [12, 12]
+            })
+        })
+        .addTo(blockedLayer)
+        .bindTooltip(`Blokada #${idx + 1} (klikni za uklanjanje)`)
+        .on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            blokiraneZone.splice(idx, 1);
+            renderBlockedZones();
+            if (clickedPoints.length >= 2) recalculateRoute();
+        });
+    });
+}
 
     let clickedPoints = [];
     const routeLayer = L.layerGroup().addTo(map);
@@ -227,6 +262,8 @@
         clickedPoints = [];
         routeLayer.clearLayers();
         metricsRow.innerHTML = '';
+        blokiraneZone = [];
+        renderBlockedZones();
         statusText.textContent = 'Klikći po mapi da dodaješ stanice (2 ili više tačaka).';
     }
 
@@ -297,6 +334,7 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     points: clickedPoints,
+                    blocked: blokiraneZone,
                     params: {
                         tempC: parseFloat(tempSlider.value),
                         optimizeOrder: optimizeSwitch.checked
@@ -364,8 +402,20 @@
         if(clickedPoints.length >= 2) recalculateRoute();
     });
     playBtn.addEventListener('click', paliMasinu);
+    blockModeBtn.addEventListener('click', () => {
+        blovkMode = !blovkMode;
+        blockModeBtn.textContent = blovkMode ? '🚧 Blokada: ON' : '🚧 Blokada: OFF';
+        blockModeBtn.classList.toggle('btn-danger', blovkMode);
+        blockModeBtn.classList.toggle('btn-outline-danger', !blovkMode);
+    });
 
     map.on('click', function (e) {
+        if(blovkMode){
+            blokiraneZone.push({lat: e.latlng.lat, lng: e.latlng.lng, radiusM: 50});
+            renderBlockedZones();
+            if(clickedPoints.length >= 2) recalculateRoute();
+            return;
+        }
         clickedPoints.push({ lat: e.latlng.lat, lng: e.latlng.lng, tier: parseInt(tierSelect.value, 10)});
         recalculateRoute();
     });
