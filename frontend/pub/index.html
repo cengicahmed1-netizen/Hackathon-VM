@@ -7,7 +7,10 @@
     <link href="style.css" rel="stylesheet">
     <link href="bootstrap.min.css" rel="stylesheet">
     <style>
+        /* Glavni kontejner za Leaflet mapu */
         #map { height: 74vh; width: 100%; border-radius: 8px; cursor: crosshair; }
+
+        /* Numerisani kružići za redoslijed stanica na ruti */
         .step-badge {
             background: #0d6efd;
             color: white;
@@ -22,21 +25,25 @@
             font-size: 13px;
             box-shadow: 0 2px 6px rgba(0,0,0,0.5);
         }
+
+        /* Oznake za prioritetne objekte (bolnice i škole) */
         .poi-badge {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-    font-weight: bold;
-    border: 2px solid #fff;
-    box-shadow: 0 2px 6px rgba(0,0,0,0.45);
-    cursor: pointer;
-}
+            width: 28px;
+            height: 28px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 15px;
+            font-weight: bold;
+            border: 2px solid #fff;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+            cursor: pointer;
+        }
         .poi-hospital { background: #dc3545; color: #fff; }
         .poi-school   { background: #f59e0b; color: #111; }
+
+        /* Footer i osnovni tamni izgled stranice */
         #pgfooter{
             display:block;
             background:linear-gradient(to bottom,rgb(45,51,56),rgb(40,46,51));
@@ -64,16 +71,20 @@
 <body>
 
 <div class="container-fluid py-3" id="mainContainer">
+    <!-- Gornja kontrolna traka za dispečera -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <div>
             <h3 class="mb-0">❄️ Sarajevo Winter Engine</h3>
             <small class="text-secondary" id="statusText">Klikći po mapi da dodaješ stanice (2 ili više tačaka).</small>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-3">
+            <!-- Uključivanje/isključivanje TSP optimizacije redoslijeda -->
             <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" id="optimizeSwitch">
                 <label class="form-check-label small" for="optimizeSwitch">Optimizuj redoslijed (TSP)</label>
             </div>
+
+            <!-- Kontrole stanica, blokada i prioriteta -->
             <button id="undoBtn" class="btn btn-sm btn-outline-warning">Vrati zadnju</button>
             <button id="clearBtn" class="btn btn-sm btn-outline-light">Očisti rutu</button>
             <button id="blockModeBtn" class="btn btn-sm btn-outline-danger">🚧 Blokada: OFF</button>
@@ -82,13 +93,18 @@
                 <option value="2">Tier 2(Škola)</option>
                 <option value="3" selected>Tier 3(Ostalo)</option>
             </select>
+
+            <!-- Pokretanje simulacije i gotov demo scenario -->
             <button id="playBtn" class="btn btn-sm btn-success" disabled>▶ Pokreni flotu</button>
             <button id="demoBtn" class="btn btn-sm btn-primary">🎬 Demo</button>
 
+            <!-- Parametri vremena (temperatura za rizik poledice) -->
             <div class="d-flex align-items-center gap-2">
                 <input type="range" id = "tempSlider" min = "-20" max = "35" value="-2" class="form-range" style="width: 90px">
                 <span class="badge bg-info text-dark" id = "tempVal">-2°C</span>
             </div>
+
+            <!-- Odabir broja vozila u floti (podržano do 35) -->
             <div class="d-flex align-items-center gap-2 mt-2">
                 <label for = "vehicleCountSelect" class="form-label mb-0 small">Flota: </label>
                 <select id="vehicleCountSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width: auto;">
@@ -105,10 +121,13 @@
         </div>
     </div>
 
+    <!-- Prikaz metrika, legende flote i same mape -->
     <div id="metricsRow" class="row g-2 mb-2"></div>
     <div id="fleetLegend" class="d-flex flex-wrap gap-2 mb-2"></div>
     <div id="map"></div>
 </div>
+
+<!-- Footer sa licencom -->
 <div id="pgfooter">
     <p>
         Copyright (c) 2026 cimi cenga 
@@ -124,18 +143,18 @@
         The above copyright notice and this permission notice shall be included in all
         copies or substantial portions of the Software.
     </p>
-
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+    // --- Inicijalizacija mape (centrirano na Sarajevo) ---
     const map = L.map('map').setView([43.8563, 18.4131], 13);
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
-    // Fiksne mjerne tacke (/api/nodes)
+    // --- Fiksne mjerne tačke sa backenda (/api/nodes: smog, visina, rizik leda) ---
     fetch('/api/nodes')
         .then(res => res.json())
         .then(nodes => {
@@ -156,61 +175,67 @@
             });
         })
         .catch(err => console.error("Greska pri ucitavanju /api/nodes:", err));
-        const POIS = [
-    // Tier 1 - Zdravstvo
-    { name: 'KCUS', lat: 43.869171, lng: 18.415607, tier: 1, type: 'hospital' },
-    { name: 'Opća bolnica „Prim. dr. Abdulah Nakaš“', lat: 43.858695, lng: 18.408397, tier: 1, type: 'hospital' },
-    { name: 'Dom zdravlja Stari Grad', lat: 43.85760, lng: 18.43192, tier: 1, type: 'hospital' },
 
-    // Tier 2 - Škole
-    { name: 'Prva gimnazija', lat: 43.857160, lng: 18.423654, tier: 2, type: 'school' },
-    { name: 'Druga gimnazija', lat: 43.862111, lng: 18.412389, tier: 2, type: 'school' },
-    { name: 'Treća gimnazija', lat: 43.852773, lng: 18.390555, tier: 2, type: 'school' },
-    { name: 'Gimnazija Obala', lat: 43.856827, lng: 18.415929, tier: 2, type: 'school' },
-    { name: 'Peta gimnazija', lat: 43.831373, lng: 18.343316, tier: 2, type: 'school' },
-    { name: 'Srednja elektrotehnička škola', lat: 43.853779, lng: 18.362156, tier: 2, type: 'school' },
-    { name: 'Srednja ekonomska škola', lat: 43.853728, lng: 18.392256, tier: 2, type: 'school' },
-    { name: 'Srednja medicinska škola', lat: 43.863224, lng: 18.419073, tier: 2, type: 'school' },
-    { name: 'Srednja medicinska škola - Jezero', lat: 43.876234, lng: 18.408848, tier: 2, type: 'school' },
-    { name: 'Gimnazija Dobrinja', lat: 43.831648, lng: 18.343477, tier: 2, type: 'school' },
-    { name: 'Četvrta gimnazija', lat: 43.829512, lng: 18.306870, tier: 2, type: 'school' },
-    { name: 'Srednja tehnička škola grafičkih tehnologija, dizajna i multimedije', lat: 43.831145, lng: 18.306098, tier: 2, type: 'school' }
-];
+    // --- Unaprijed definisani prioritetni objekti (POI) ---
+    const POIS = [
+        // Tier 1 - Zdravstvo
+        { name: 'KCUS', lat: 43.869171, lng: 18.415607, tier: 1, type: 'hospital' },
+        { name: 'Opća bolnica „Prim. dr. Abdulah Nakaš“', lat: 43.858695, lng: 18.408397, tier: 1, type: 'hospital' },
+        { name: 'Dom zdravlja Stari Grad', lat: 43.85760, lng: 18.43192, tier: 1, type: 'hospital' },
+
+        // Tier 2 - Škole
+        { name: 'Prva gimnazija', lat: 43.857160, lng: 18.423654, tier: 2, type: 'school' },
+        { name: 'Druga gimnazija', lat: 43.862111, lng: 18.412389, tier: 2, type: 'school' },
+        { name: 'Treća gimnazija', lat: 43.852773, lng: 18.390555, tier: 2, type: 'school' },
+        { name: 'Gimnazija Obala', lat: 43.856827, lng: 18.415929, tier: 2, type: 'school' },
+        { name: 'Peta gimnazija', lat: 43.831373, lng: 18.343316, tier: 2, type: 'school' },
+        { name: 'Srednja elektrotehnička škola', lat: 43.853779, lng: 18.362156, tier: 2, type: 'school' },
+        { name: 'Srednja ekonomska škola', lat: 43.853728, lng: 18.392256, tier: 2, type: 'school' },
+        { name: 'Srednja medicinska škola', lat: 43.863224, lng: 18.419073, tier: 2, type: 'school' },
+        { name: 'Srednja medicinska škola - Jezero', lat: 43.876234, lng: 18.408848, tier: 2, type: 'school' },
+        { name: 'Gimnazija Dobrinja', lat: 43.831648, lng: 18.343477, tier: 2, type: 'school' },
+        { name: 'Četvrta gimnazija', lat: 43.829512, lng: 18.306870, tier: 2, type: 'school' },
+        { name: 'Srednja tehnička škola grafičkih tehnologija, dizajna i multimedije', lat: 43.831145, lng: 18.306098, tier: 2, type: 'school' }
+    ];
+
+    // --- Upravljanje dinamičkim blokadama na cestama ---
     const blockedLayer = L.layerGroup().addTo(map);
     let blokiraneZone = [];
     let blovkMode = false;
     const blockModeBtn = document.getElementById('blockModeBtn');
 
+    // Crta crvene krugove i ikonice blokada; klik na blokadu je uklanja i rekalkuliše rutu
     function renderBlockedZones() {
-    blockedLayer.clearLayers();
-    blokiraneZone.forEach((b, idx) => {
-        L.circle([b.lat, b.lng], {
-            radius: b.radiusM,
-            color: '#ef4444',
-            fillColor: '#ef4444',
-            fillOpacity: 0.25,
-            weight: 2
-        }).addTo(blockedLayer);
+        blockedLayer.clearLayers();
+        blokiraneZone.forEach((b, idx) => {
+            L.circle([b.lat, b.lng], {
+                radius: b.radiusM,
+                color: '#ef4444',
+                fillColor: '#ef4444',
+                fillOpacity: 0.25,
+                weight: 2
+            }).addTo(blockedLayer);
 
-        L.marker([b.lat, b.lng], {
-            icon: L.divIcon({
-                className: '',
-                html: '<div style="font-size:20px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));">🚧</div>',
-                iconSize: [24, 24],
-                iconAnchor: [12, 12]
+            L.marker([b.lat, b.lng], {
+                icon: L.divIcon({
+                    className: '',
+                    html: '<div style="font-size:20px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));">🚧</div>',
+                    iconSize: [24, 24],
+                    iconAnchor: [12, 12]
+                })
             })
-        })
-        .addTo(blockedLayer)
-        .bindTooltip(`Blokada #${idx + 1} (klikni za uklanjanje)`)
-        .on('click', (e) => {
-            L.DomEvent.stopPropagation(e);
-            blokiraneZone.splice(idx, 1);
-            renderBlockedZones();
-            if (clickedPoints.length >= 2) recalculateRoute();
+            .addTo(blockedLayer)
+            .bindTooltip(`Blokada #${idx + 1} (klikni za uklanjanje)`)
+            .on('click', (e) => {
+                L.DomEvent.stopPropagation(e);
+                blokiraneZone.splice(idx, 1);
+                renderBlockedZones();
+                if (clickedPoints.length >= 2) recalculateRoute();
+            });
         });
-    });
-}
+    }
 
+    // --- Stanje ruta, stanica i animacije ---
     let clickedPoints = [];
     const routeLayer = L.layerGroup().addTo(map);
     let sverute = [];
@@ -218,6 +243,8 @@
     let animfrejmID = null;
     const playBtn = document.getElementById('playBtn');
     const poiLayer = L.layerGroup().addTo(map);
+
+    // Prikaz bolnica i škola na mapi (klik dodaje objekat u rutu sa njegovim tierom)
     POIS.forEach(poi =>{
         const isBolnica = poi.type === 'hospital';
         const ikona = L.divIcon({
@@ -231,16 +258,18 @@
         marker.bindTooltip(`${poi.name} (Tier ${poi.tier})`);
 
         marker.on('click', (e) => {
-        L.DomEvent.stopPropagation(e);
-        clickedPoints.push({
-            lat: poi.lat,
-            lng: poi.lng,
-            tier: poi.tier,
-            name: poi.name
+            L.DomEvent.stopPropagation(e);
+            clickedPoints.push({
+                lat: poi.lat,
+                lng: poi.lng,
+                tier: poi.tier,
+                name: poi.name
+            });
+            recalculateRoute();
         });
-        recalculateRoute();
     });
-    });
+
+    // Reference na DOM elemente kontrola i prikaza
     const statusText = document.getElementById('statusText');
     const metricsRow = document.getElementById('metricsRow');
     const fleetLegend = document.getElementById('fleetLegend');
@@ -250,6 +279,7 @@
     const tempVal = document.getElementById('tempVal');
     const vehicleCountSelect = document.getElementById('vehicleCountSelect');
 
+    // Pravi numerisani marker obojen prema prioritetu (Tier 1 crvena, Tier 2 žuta, Tier 3 plava)
     function makeNumberIcon(num, tier) {
         let bg = '#0d6efd';
         if(tier === 1) bg = '#dc3545';
@@ -262,6 +292,7 @@
         });
     }
 
+    // Privremeni prikaz markera kada nema izračunate rute (npr. samo 1 tačka ili greška)
     function renderTemporaryMarkers() {
         routeLayer.clearLayers();
         clickedPoints.forEach((pt, idx) => {
@@ -271,6 +302,7 @@
         });
     }
 
+    // Briše sve tačke, rute, blokade i zaustavlja animaciju
     function resetRoute() {
         gasiGrtalicu();
         sverute = [];
@@ -283,6 +315,7 @@
         statusText.textContent = 'Klikći po mapi da dodaješ stanice (2 ili više tačaka).';
     }
 
+    // --- Animacija kretanja flote grtalica ---
     function gasiGrtalicu(){
         if(animfrejmID){
             cancelAnimationFrame(animfrejmID);
@@ -292,6 +325,7 @@
         grtalicamarkeri = [];
     }
 
+    // Pokreće istovremenu animaciju svih aktivnih vozila duž njihovih ruta
     function paliMasinu(){
         if(sverute.length === 0) return;
         gasiGrtalicu();
@@ -303,19 +337,21 @@
             iconAnchor: [14, 14]
         });
 
-       const aktivnaVozila = sverute.filter(r => r.coords && r.coords.length >= 2).map(r =>{
-        const marker = L.marker(r.coords[0], {icon: ikonaGrtalice, zIndexOffset:1000}).addTo(map);
-        grtalicamarkeri.push(marker);
+        // Priprema markera i linije očišćenog traga za svako vozilo
+        const aktivnaVozila = sverute.filter(r => r.coords && r.coords.length >= 2).map(r =>{
+            const marker = L.marker(r.coords[0], {icon: ikonaGrtalice, zIndexOffset:1000}).addTo(map);
+            grtalicamarkeri.push(marker);
 
-        const ocisceno = L.polyline([r.coords[0]], {
-            color: r.color || '#22c55e',
-            weight: 6,
-            opacity: 0.95 
-        }).addTo(routeLayer);
-        const step = Math.max(1, Math.floor(r.coords.length / 250));
-        return {coords: r.coords, marker, ocisceno, i: 0, step, done:false};
-       });
+            const ocisceno = L.polyline([r.coords[0]], {
+                color: r.color || '#22c55e',
+                weight: 6,
+                opacity: 0.95 
+            }).addTo(routeLayer);
+            const step = Math.max(1, Math.floor(r.coords.length / 250));
+            return {coords: r.coords, marker, ocisceno, i: 0, step, done:false};
+        });
 
+        // Animacijska petlja (requestAnimationFrame)
         function okvir(){
             let josgoni = false;
 
@@ -345,6 +381,7 @@
         animfrejmID = requestAnimationFrame(okvir);
     }
 
+    // --- Glavni poziv ka C++ Drogon backendu (/api/solve) ---
     async function recalculateRoute() {
         if (clickedPoints.length === 0) {
             resetRoute();
@@ -383,6 +420,7 @@
                 gasiGrtalicu();
                 sverute=[];
 
+                // Iscrtavanje ruta za svako vozilo
                 (data.paths || []).forEach(p => {
                     if(p.coords && p.coords.length >= 2){
                         sverute.push({coords: p.coords, color: p.color || '#00d2ff'})
@@ -396,6 +434,7 @@
 
                 playBtn.disabled = sverute.length === 0;
 
+                // Numerisani markeri posjeta po redoslijedu iz solvera
                 (data.markers || []).forEach(m => {
                     L.marker([m.lat, m.lng], {
                         icon: makeNumberIcon(m.step || '•', m.tier)
@@ -404,6 +443,7 @@
                     .bindPopup(`<b>${m.title}</b><br>${m.info || ''}`);
                 });
 
+                // Prikaz ukupnih metrika
                 metricsRow.innerHTML = (data.metrics || []).map(m => `
                     <div class="col-auto">
                         <div class="bg-secondary bg-opacity-25 border border-secondary rounded px-3 py-1">
@@ -413,14 +453,15 @@
                     </div>
                 `).join('');
 
+                // Legenda flote sa bojom, brojem stanica i kilometražom po vozilu
                 fleetLegend.innerHTML = (data.fleet || []).map(v => `
-            <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border border-secondary rounded px-2 py-1 small">
-                <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v.color};"></span>
-                <strong>V${v.id}</strong>
-                <span class="text-secondary">(${v.stops} st.)</span>
-                <span>${v.distance}</span>
-            </div>
-            `).join('');
+                    <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border border-secondary rounded px-2 py-1 small">
+                        <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v.color};"></span>
+                        <strong>V${v.id}</strong>
+                        <span class="text-secondary">(${v.stops} st.)</span>
+                        <span>${v.distance}</span>
+                    </div>
+                `).join('');
             } else {
                 renderTemporaryMarkers();
                 statusText.textContent = 'Greška: ' + data.message;
@@ -431,13 +472,14 @@
         }
     }
 
-
+    // --- Event listeneri za dugmad, kontrole i Demo scenario ---
     document.getElementById('clearBtn').addEventListener('click', resetRoute);
     document.getElementById('undoBtn').addEventListener('click', () => {
         clickedPoints.pop();
         recalculateRoute();
     });
 
+    // Automatsko učitavanje prezentacijskog scenarija (baza, bolnice, škole i 1 blokada)
     document.getElementById('demoBtn').addEventListener('click', () => {
         gasiGrtalicu();
         optimizeSwitch.checked= true;
@@ -447,22 +489,23 @@
 
         clickedPoints = [
             // Baza (Pofalići / centar)
-        { lat: 43.8555, lng: 18.3955, tier: 3, name: 'Baza KJKP Rad' },
-        // Tier 1 - Bolnice
-        { lat: 43.869171, lng: 18.415607, tier: 1, name: 'KCUS' },
-        { lat: 43.858695, lng: 18.408397, tier: 1, name: 'Opća bolnica „Prim. dr. Abdulah Nakaš“' },
-        { lat: 43.85760,  lng: 18.43192,  tier: 1, name: 'Dom zdravlja Stari Grad' },
-        // Tier 2 - Škole
-        { lat: 43.857160, lng: 18.423654, tier: 2, name: 'Prva gimnazija' },
-        { lat: 43.852773, lng: 18.390555, tier: 2, name: 'Treća gimnazija' },
-        { lat: 43.831373, lng: 18.343316, tier: 2, name: 'Peta gimnazija' },
-        { lat: 43.876234, lng: 18.408848, tier: 2, name: 'Srednja medicinska škola - Jezero' }
-    ];
-    blokiraneZone = [{ lat: 43.8575, lng: 18.4085, radiusM: 50 }];
-    renderBlockedZones();
-    map.setView([43.8563, 18.405], 13);
-    recalculateRoute();
+            { lat: 43.8555, lng: 18.3955, tier: 3, name: 'Baza KJKP Rad' },
+            // Tier 1 - Bolnice
+            { lat: 43.869171, lng: 18.415607, tier: 1, name: 'KCUS' },
+            { lat: 43.858695, lng: 18.408397, tier: 1, name: 'Opća bolnica „Prim. dr. Abdulah Nakaš“' },
+            { lat: 43.85760,  lng: 18.43192,  tier: 1, name: 'Dom zdravlja Stari Grad' },
+            // Tier 2 - Škole
+            { lat: 43.857160, lng: 18.423654, tier: 2, name: 'Prva gimnazija' },
+            { lat: 43.852773, lng: 18.390555, tier: 2, name: 'Treća gimnazija' },
+            { lat: 43.831373, lng: 18.343316, tier: 2, name: 'Peta gimnazija' },
+            { lat: 43.876234, lng: 18.408848, tier: 2, name: 'Srednja medicinska škola - Jezero' }
+        ];
+        blokiraneZone = [{ lat: 43.8575, lng: 18.4085, radiusM: 50 }];
+        renderBlockedZones();
+        map.setView([43.8563, 18.405], 13);
+        recalculateRoute();
     });
+
     optimizeSwitch.addEventListener('change', () => {
         if (clickedPoints.length >= 2) recalculateRoute();
     });
@@ -473,6 +516,8 @@
         if(clickedPoints.length >= 2) recalculateRoute();
     });
     playBtn.addEventListener('click', paliMasinu);
+
+    // Prebacivanje režima za postavljanje blokada na mapi
     blockModeBtn.addEventListener('click', () => {
         blovkMode = !blovkMode;
         blockModeBtn.textContent = blovkMode ? '🚧 Blokada: ON' : '🚧 Blokada: OFF';
@@ -483,6 +528,7 @@
         if(clickedPoints.length >= 2) recalculateRoute();
     });
 
+    // Klik na mapu: dodaje blokadu ako je blokada mode uključen, inače novu stanicu
     map.on('click', function (e) {
         if(blovkMode){
             blokiraneZone.push({lat: e.latlng.lat, lng: e.latlng.lng, radiusM: 50});

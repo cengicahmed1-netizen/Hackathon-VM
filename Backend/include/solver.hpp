@@ -11,6 +11,7 @@
 #include <unordered_set>
 #include <iostream>
 
+// Mjerna tačka (senzorska lokacija) u Sarajevu
 struct Cvor {
     int id;
     std::string ime;
@@ -20,21 +21,24 @@ struct Cvor {
     double smogInd;
 };
 
-
+// Čvor (raskrsnica ili tačka) iz OpenStreetMap grafa
 struct OsmNode {
     long long id;
     double lat;
     double lng;
 };
 
+// Usmerena grana u grafu: ciljni čvor, udaljenost (m) i težinski faktor ulice
 struct OsmEdge {
     long long to;
     double weight;
     double faktor;
 };
 
+// Glavni routing engine: učitavanje OSM grafa, podjela flote i A* algoritam
 class SarajevoSolver {
 public:
+    // Vraća fiksne mjerne tačke za prikaz smoga i rizika poledice na mapi
     static std::vector<Cvor> getCvorovi() {
         return {
             {1, "Vijecnica", 43.8591, 18.4335, 545.0, 165.0},
@@ -45,6 +49,7 @@ public:
         };
     }
 
+    // Procjena rizika poledice [0.0 - 1.0] na osnovu nadmorske visine i temperature
     static double getrizikled(double nadmorskaV, double tempC) {
         if (tempC > 2.0) return 0.1;
         double nVFak = (nadmorskaV - 500.0) / 200.0;
@@ -52,6 +57,7 @@ public:
         return std::max(0.0, std::min(1.0, rizik));
     }
 
+    // Učitava OpenStreetMap JSON u memoriju i gradi listu susjedstva za A*
     static bool ucitajOsmGraf(const std::string& osmJsonPath) {
         std::ifstream file(osmJsonPath);
         if (!file.is_open()) {
@@ -70,6 +76,7 @@ public:
         osmNodes().clear();
         osmAdj().clear();
 
+        // 1. prolaz: spremanje svih OSM čvorova (id -> lat, lon)
         const auto& elements = root["elements"];
         for (const auto& el : elements) {
             if (el["type"].asString() == "node") {
@@ -78,43 +85,44 @@ public:
             }
         }
 
+        // 2. prolaz: izgradnja grana (ulica) i dodjela težinskih faktora po tipu ceste
         for (const auto& el : elements) {
             if (el["type"].asString() == "way" && el.isMember("nodes")) {
-    // 1. Podrazumijevani faktor ako ulica nema tag "highway"
-    double faktor = 1.8;
+                // Podrazumijevani faktor ako ulica nema tag "highway"
+                double faktor = 1.8;
 
-    // 2. Provjerimo da li ulica uopste ima "tags" i "highway" unutra
-    if (el.isMember("tags") && el["tags"].isMember("highway")) {
-        std::string tip = el["tags"]["highway"].asString();
+                // Filtriranje pješačkih/servisnih staza i ponderisanje prema prioritetu ceste
+                if (el.isMember("tags") && el["tags"].isMember("highway")) {
+                    std::string tip = el["tags"]["highway"].asString();
 
-        if(tip == "footway" || tip == "path" || tip == "steps" || tip == "cycleway" || tip == "pedestrian" || tip == "track" || tip == "service"){
-            continue;
-        }
+                    if (tip == "footway" || tip == "path" || tip == "steps" || tip == "cycleway" || tip == "pedestrian" || tip == "track" || tip == "service") {
+                        continue;
+                    }
 
-        if (tip == "motorway" || tip == "motorway_link" || tip == "trunk" || tip == "trunk_link" || tip == "primary" || tip == "primary_link") {
-            faktor = 1.0; // Tier 1: one najvece ulice, tipa Kobilja Glava, autocesta, il ako je neko edgy onda rajlovac
-        } else if (tip == "secondary" || tip == "secondary_link") {
-            faktor = 1.3; // Tier 2: ono malo ovece ulice al eto nisu glavne
-        } else if (tip == "tertiary" || tip == "tertiary_link") {
-            faktor = 1.7; // Tier 3: one nebitne ulice i tako to
-        } else {
-            faktor = 2.2; // Tier 4: residential, sokaci, mahale i tako ta nebitna mjesta
-        }
-    }
+                    if (tip == "motorway" || tip == "motorway_link" || tip == "trunk" || tip == "trunk_link" || tip == "primary" || tip == "primary_link") {
+                        faktor = 1.0; // Tier 1: glavne saobraćajnice i magistrale
+                    } else if (tip == "secondary" || tip == "secondary_link") {
+                        faktor = 1.3; // Tier 2: veće gradske ceste
+                    } else if (tip == "tertiary" || tip == "tertiary_link") {
+                        faktor = 1.7; // Tier 3: lokalne povezujuće ulice
+                    } else {
+                        faktor = 2.2; // Tier 4: sporedne / stambene ulice
+                    }
+                }
 
-    const auto& nds = el["nodes"];
-    for (Json::ArrayIndex i = 0; i + 1 < nds.size(); ++i) {
-        long long u = nds[i].asInt64();
-        long long v = nds[i + 1].asInt64();
-        if (osmNodes().count(u) && osmNodes().count(v)) {
-            double dist = haversineMeters(osmNodes()[u].lat, osmNodes()[u].lng,
-            osmNodes()[v].lat, osmNodes()[v].lng);
-            // Spremanje obadva smjera
-            osmAdj()[u].push_back({v, dist, faktor});
-            osmAdj()[v].push_back({u, dist, faktor});
-        }
-    }
-}
+                const auto& nds = el["nodes"];
+                for (Json::ArrayIndex i = 0; i + 1 < nds.size(); ++i) {
+                    long long u = nds[i].asInt64();
+                    long long v = nds[i + 1].asInt64();
+                    if (osmNodes().count(u) && osmNodes().count(v)) {
+                        double dist = haversineMeters(osmNodes()[u].lat, osmNodes()[u].lng,
+                                                      osmNodes()[v].lat, osmNodes()[v].lng);
+                        // Dodajemo oba smjera (dvosmjerni graf)
+                        osmAdj()[u].push_back({v, dist, faktor});
+                        osmAdj()[v].push_back({u, dist, faktor});
+                    }
+                }
+            }
         }
 
         std::cout << "[OK] Ucitano " << osmNodes().size() << " OSM cvorova i "
@@ -122,6 +130,7 @@ public:
         return !osmNodes().empty();
     }
 
+    // Glavna metoda za /api/solve: obrađuje blokade, raspoređuje flotu i vraća rute + metrike
     static Json::Value rijesiRutu(const Json::Value& input) {
         Json::Value out;
         if (osmNodes().empty()) {
@@ -135,6 +144,7 @@ public:
             return out;
         }
 
+        // Čitanje parametara iz frontend zahtjeva (ograničenje flote: 1 do 35 vozila)
         double tempC = -2.0;
         bool optimizeOrder = false;
         int brVozila = 1;
@@ -143,30 +153,31 @@ public:
                 tempC = input["params"]["tempC"].asDouble();
             if (input["params"].isMember("optimizeOrder"))
                 optimizeOrder = input["params"]["optimizeOrder"].asBool();
-            if(input["params"].isMember("vehicleCount"))
+            if (input["params"].isMember("vehicleCount"))
                 brVozila = std::max(1, std::min(35, input["params"]["vehicleCount"].asInt()));
         }
 
+        // Označavanje svih OSM čvorova koji padaju unutar aktivnih blokiranih zona
         std::unordered_set<long long> blokiraniCvorovi;
         int brojblokiranihZona = 0;
-        if(input.isMember("blocked") && input["blocked"].isArray()){
-            for(const auto& b : input["blocked"]){
-                if(!b.isMember("lat") || !b.isMember("lng")) continue;
+        if (input.isMember("blocked") && input["blocked"].isArray()) {
+            for (const auto& b : input["blocked"]) {
+                if (!b.isMember("lat") || !b.isMember("lng")) continue;
                 double bLat = b["lat"].asDouble();
                 double bLang = b["lng"].asDouble();
-                double radiusM = b.isMember("radiusM") ? b["radiusM"].asDouble(): 50.0;
+                double radiusM = b.isMember("radiusM") ? b["radiusM"].asDouble() : 50.0;
                 brojblokiranihZona++;
 
-                for(const auto& [id, node] : osmNodes()){
-                    if(osmAdj().find(id) == osmAdj().end()) continue;
-                    if(haversineMeters(bLat, bLang, node.lat, node.lng) <= radiusM){
+                for (const auto& [id, node] : osmNodes()) {
+                    if (osmAdj().find(id) == osmAdj().end()) continue;
+                    if (haversineMeters(bLat, bLang, node.lat, node.lng) <= radiusM) {
                         blokiraniCvorovi.insert(id);
                     }
                 }
             }
         }
 
-        // 1. Snapping svih kliknutih tacaka na najblize OSM raskrsnice
+        // 1. Snapping kliknutih tačaka sa mape na najbliže čvorove cestovne mreže
         struct Waypoint {
             int originalIdx;
             double clickLat;
@@ -180,7 +191,7 @@ public:
             double lat = input["points"][i]["lat"].asDouble();
             double lng = input["points"][i]["lng"].asDouble();
             int tier = 3;
-            if(input["points"][i].isMember("tier")){
+            if (input["points"][i].isMember("tier")) {
                 tier = input["points"][i]["tier"].asInt();
             }
             long long nid = nadjiNajbliziCvor(lat, lng);
@@ -195,26 +206,25 @@ public:
             return out;
         }
 
-        // 2. Opciona TSP optimizacija redoslijeda (Nearest Neighbor od prve tacke)
-            // 2. Podjela stanica po floti (waypoints[0] je baza / start za sva vozila)
+        // 2. Podjela stanica po floti (waypoints[0] je baza / zajednički start za sva vozila)
         int activeVehicleLimit = std::min(brVozila, static_cast<int>(waypoints.size()) - 1);
         std::vector<std::vector<Waypoint>> fleetRoutes(activeVehicleLimit);
         for (int v = 0; v < activeVehicleLimit; ++v) {
             fleetRoutes[v].push_back(waypoints[0]);
         }
 
-        // Uzmi sve ciljeve osim baze
+        // Sve tačke osim baze su ciljevi za čišćenje
         std::vector<Waypoint> targets(waypoints.begin() + 1, waypoints.end());
 
         if (optimizeOrder && targets.size() > 1) {
-            // Prvo sortiraj po prioritetu (Tier 1 -> Tier 2 -> Tier 3)
+            // Sortiranje po prioritetu (Tier 1 bolnice -> Tier 2 škole -> Tier 3 ostalo)
             std::stable_sort(targets.begin(), targets.end(), [](const Waypoint& a, const Waypoint& b) {
                 return a.tier < b.tier;
             });
         }
 
         if (activeVehicleLimit == 1) {
-            // Jedno vozilo: Nearest Neighbor unutar istog Tier-a
+            // Jedno vozilo: Nearest Neighbor optimizacija redoslijeda unutar istog Tier-a
             if (optimizeOrder && targets.size() > 1) {
                 std::vector<bool> used(targets.size(), false);
                 for (size_t step = 0; step < targets.size(); ++step) {
@@ -242,7 +252,7 @@ public:
                 fleetRoutes[0].insert(fleetRoutes[0].end(), targets.begin(), targets.end());
             }
         } else {
-            // Vise vozila: svaku stanicu dodijeli najblizem vozilu (uz 500m kaznu po stanici radi balansa)
+            // Više vozila: dodjela stanice najbližem vozilu uz 500m kaznu po stanici radi balansa opterećenja
             for (const auto& t : targets) {
                 int bestV = 0;
                 double bestScore = std::numeric_limits<double>::max();
@@ -262,7 +272,7 @@ public:
             }
         }
 
-        // 3. Racunanje A* ruta za svako vozilo posebno
+        // 3. Računanje stvarnih cestovnih A* ruta za svako vozilo posebno
         const std::vector<std::string> palette = {
             "#00d2ff", "#00ff9d", "#f59e0b", "#ec4899", "#a855f7",
             "#38bdf8", "#fb7185", "#4ade80", "#facc15", "#f97316"
@@ -272,7 +282,7 @@ public:
         Json::Value markers(Json::arrayValue);
         Json::Value fleetSummary(Json::arrayValue);
 
-        // Marker za bazu (depot)
+        // Marker za bazu (polazna tačka cijele flote)
         {
             Json::Value mk;
             mk["lat"] = waypoints[0].clickLat;
@@ -296,6 +306,7 @@ public:
             std::vector<long long> fullPath;
             double vMeters = 0.0;
 
+            // Spajanje A* segmenata između uzastopnih stanica za vozilo v
             for (size_t i = 0; i + 1 < routeWps.size(); ++i) {
                 double segMeters = 0.0;
                 auto segPath = aStar(routeWps[i].nodeId, routeWps[i + 1].nodeId, tempC, blokiraniCvorovi, segMeters);
@@ -329,6 +340,7 @@ public:
                 routeObj["coords"] = coords;
                 paths.append(routeObj);
 
+                // Sažetak vozila za legendu flote na frontendu
                 Json::Value fInfo;
                 fInfo["id"] = v + 1;
                 fInfo["color"] = color;
@@ -342,6 +354,7 @@ public:
                 totalNodes += fullPath.size();
             }
 
+            // Markeri za pojedinačne stanice koje čisti vozilo v
             for (size_t i = 1; i < routeWps.size(); ++i) {
                 Json::Value mk;
                 mk["lat"] = routeWps[i].clickLat;
@@ -351,17 +364,17 @@ public:
                 mk["vehicle"] = v + 1;
                 mk["title"] = "V" + std::to_string(v + 1) + " • Stanica " + std::to_string(i);
                 mk["info"] = "Kliknuta kao #" + std::to_string(routeWps[i].originalIdx) +
-                " (Tier " + std::to_string(routeWps[i].tier) + ")";
+                             " (Tier " + std::to_string(routeWps[i].tier) + ")";
                 markers.append(mk);
             }
         }
 
         out["status"] = "ok";
         out["message"] = "Flota: " + std::to_string(activeVehicleLimit) + " vozila rasporedjeno na " +
-        std::to_string(targets.size()) + " stanica" +
-        (failedSegments > 0 ? (" • " + std::to_string(failedSegments) + " nedostupnih segmenata") : "");
+                         std::to_string(targets.size()) + " stanica" +
+                         (failedSegments > 0 ? (" • " + std::to_string(failedSegments) + " nedostupnih segmenata") : "");
 
-        // Metrike
+        // Zbirne metrike za prikaz u vrhu aplikacije
         Json::Value metrics(Json::arrayValue);
         auto addMetric = [&](const std::string& label, const std::string& val) {
             Json::Value m;
@@ -385,16 +398,19 @@ public:
     }
 
 private:
+    // Singleton mapa svih OSM čvorova u memoriji
     static std::unordered_map<long long, OsmNode>& osmNodes() {
         static std::unordered_map<long long, OsmNode> instance;
         return instance;
     }
 
+    // Singleton lista susjedstva (graf cesta) u memoriji
     static std::unordered_map<long long, std::vector<OsmEdge>>& osmAdj() {
         static std::unordered_map<long long, std::vector<OsmEdge>> instance;
         return instance;
     }
 
+    // Haversine formula za zračnu udaljenost (u metrima) između dvije GPS koordinate
     static double haversineMeters(double lat1, double lng1, double lat2, double lng2) {
         constexpr double R = 6371000.0;
         constexpr double PI = 3.14159265358979323846;
@@ -406,6 +422,7 @@ private:
         return R * 2.0 * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
     }
 
+    // Pronalazi najbliži povezani OSM čvor (raskrsnicu) zadatim koordinatama
     static long long nadjiNajbliziCvor(double lat, double lng) {
         long long bestId = -1;
         double bestDist = std::numeric_limits<double>::max();
@@ -420,10 +437,11 @@ private:
         return bestId;
     }
 
+    // A* pretraga najpovoljnije rute uz izbjegavanje blokiranih čvorova i penale za hladnoću/sporedne ulice
     static std::vector<long long> aStar(long long startId, long long goalId, double tempC, const std::unordered_set<long long>& blokiraniCvorovi, double& totalMeters) {
-        if(blokiraniCvorovi.count(startId) || blokiraniCvorovi.count(goalId)){
+        if (blokiraniCvorovi.count(startId) || blokiraniCvorovi.count(goalId)) {
             totalMeters = 0.0;
-            return{};
+            return {};
         }
         if (startId == goalId) {
             totalMeters = 0.0;
@@ -444,29 +462,31 @@ private:
             auto [f, current] = pq.top();
             pq.pop();
 
+            // Rekonstrukcija pronađene putanje i obračun stvarne dužine u metrima
             if (current == goalId) {
                 std::vector<long long> path;
-                for(long long tren = goalId; tren != startId; tren = cameFrom[tren]){
+                for (long long tren = goalId; tren != startId; tren = cameFrom[tren]) {
                     path.push_back(tren);
                 }
                 path.push_back(startId);
                 std::reverse(path.begin(), path.end());
 
-                
-                for(size_t i = 0; i + 1 < path.size(); ++i){
+                for (size_t i = 0; i + 1 < path.size(); ++i) {
                     ukUd += haversineMeters(
                         osmNodes()[path[i]].lat, osmNodes()[path[i]].lng,
-                        osmNodes()[path[i+1]].lat, osmNodes()[path[i+1]].lng
+                        osmNodes()[path[i + 1]].lat, osmNodes()[path[i + 1]].lng
                     );
                 }
                 totalMeters = ukUd;
                 return path;
             }
 
+            // Širenje susjeda uz preskakanje blokiranih zona
             for (const auto& edge : osmAdj()[current]) {
-                if(blokiraniCvorovi.count(edge.to)) continue;
+                if (blokiraniCvorovi.count(edge.to)) continue;
                 double ef = edge.faktor;
-                if(tempC <= 0.0 && edge.faktor > 1.0){
+                // Kad je temperatura <= 0°C, sporedne ulice dobijaju dodatni penal zbog rizika poledice
+                if (tempC <= 0.0 && edge.faktor > 1.0) {
                     ef += 0.5;
                 }
                 double tentativeG = gScore[current] + (edge.weight * ef);
@@ -474,7 +494,7 @@ private:
                     cameFrom[edge.to] = current;
                     gScore[edge.to] = tentativeG;
                     double h = haversineMeters(osmNodes()[edge.to].lat, osmNodes()[edge.to].lng,
-                    osmNodes()[goalId].lat, osmNodes()[goalId].lng);
+                                               osmNodes()[goalId].lat, osmNodes()[goalId].lng);
                     pq.push(std::make_pair(tentativeG + h, edge.to));
                 }
             }

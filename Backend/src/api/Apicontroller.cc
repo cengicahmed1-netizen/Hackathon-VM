@@ -1,6 +1,9 @@
 #include "Apicontroller.h"
 #include "solver.hpp"
 
+// GET /api/nodes
+// Vraća listu fiksnih mjernih tačaka (senzora) u Sarajevu u JSON formatu,
+// uključujući nadmorsku visinu, indeks smoga i izračunati rizik poledice.
 void ApiController::getNodes(const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& callback) {
     auto nodes = SarajevoSolver::getCvorovi();
     Json::Value responseArray(Json::arrayValue);
@@ -21,6 +24,9 @@ void ApiController::getNodes(const HttpRequestPtr& req, std::function<void(const
     callback(resp);
 }
 
+// POST /api/solve
+// Prima JSON zahtjev sa stanicama (points), blokiranim zonama (blocked) i parametrima (params),
+// prosljeđuje ga C++ solveru i vraća izračunate rute, markere, metrike i sažetak flote.
 void ApiController::solve(const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& callback) {
     auto jsonPtr = req->getJsonObject();
     if (!jsonPtr) {
