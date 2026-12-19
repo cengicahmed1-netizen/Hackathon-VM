@@ -555,11 +555,14 @@ if (input.isMember("params")) {
             }
 
             // Ograničenje smjene: 8 sati (Velike: 80 km, Male: 48 km)
+            
             double maxMeters = speedKmh * 8.0 * 1000.0;
+            double workLimit = maxMeters * 0.85;
             size_t startUncleaned = uncleaned.size();
 
             
-
+            int maxShifts = 3;
+            for(int shift = 1; shift <= maxShifts && !uncleaned.empty(); ++shift){
             for (int i = 0; i < count && !uncleaned.empty(); ++i) {
                 std::vector<long long> fullPath;
                 fullPath.push_back(depotId);
@@ -567,8 +570,8 @@ if (input.isMember("params")) {
                 double vMeters = 0.0;
                 int vCleanedEdges = 0;
                 int deadFails = 0;
-int astarJumps = 0;
-                if (!isLarge) {
+                int astarJumps = 0;
+                if (!isLarge && shift== 1) {
                     static const std::vector<std::pair<double, double>> smallSectors = {
                         {43.8692, 18.4156}, // KCUS / Jezero
                         {43.8650, 18.4270}, // Hrastovi / Sedrenik
@@ -597,8 +600,8 @@ int astarJumps = 0;
                             cur = startNode;
                         }
                     }
-                }
-while (vMeters < maxMeters && !uncleaned.empty() && deadFails < 5 && astarJumps < 200) {
+                    }
+                    while (vMeters < workLimit && !uncleaned.empty() && deadFails < 5 && astarJumps < 200) {
                     // A) Prvo provjeri ima li direktno susjedne neočišćene ulice
                     long long bestNext = -1;
                     double bestWeight = 0.0;
@@ -645,8 +648,8 @@ while (vMeters < maxMeters && !uncleaned.empty() && deadFails < 5 && astarJumps 
                     if (targetNode == -1) break;
 
                     astarJumps++;
-double segMeters = 0.0;
-auto seg = aStar(cur, targetNode, tempC, blokiraniCvorovi, segMeters);
+                    double segMeters = 0.0;
+                    auto seg = aStar(cur, targetNode, tempC, blokiraniCvorovi, segMeters);
                     if (seg.empty()) {
                         // Ukloni nedostižne grane vezane uz ovaj čvor da se petlja ne vrti u krug
                         for (auto it = uncleaned.begin(); it != uncleaned.end(); ) {
@@ -667,6 +670,22 @@ auto seg = aStar(cur, targetNode, tempC, blokiraniCvorovi, segMeters);
                     cur = targetNode;
                     deadFails = 0;
                 }
+            
+
+                if(cur != depotId){
+                    double backMeters = 0.0;
+                    auto backSeg = aStar(cur, depotId, tempC, blokiraniCvorovi, backMeters);
+
+                    if(!backSeg.empty()){
+                        for(size_t s = 0; s+1 < backSeg.size(); ++s){
+                            EdgeKey ek = makeKey(backSeg[s], backSeg[s+1]);
+                            if(uncleaned.erase(ek)) vCleanedEdges++;
+                            fullPath.push_back(backSeg[s+1]);
+                        }
+                        vMeters += backMeters;
+                        cur = depotId;
+                    }
+                }
 
                 if (fullPath.size() < 2) continue;
 
@@ -679,6 +698,7 @@ auto seg = aStar(cur, targetNode, tempC, blokiraniCvorovi, segMeters);
                 routeObj["color"] = color;
                 routeObj["weight"] = isLarge ? 4 : 2;
                 routeObj["opacity"] = isLarge ? 0.9 : 0.75;
+                routeObj["shift"] = shift;
 
                 Json::Value coords(Json::arrayValue);
                 for (long long nid : fullPath) {
@@ -700,6 +720,7 @@ auto seg = aStar(cur, targetNode, tempC, blokiraniCvorovi, segMeters);
                 fInfo["speedKmh"] = speedKmh;
                 fInfo["color"] = color;
                 fInfo["stops"] = vCleanedEdges; // broj očišćenih uličnih segmenata
+                fInfo["shift"] = shift;
 
                 char vBuf[32];
                 std::snprintf(vBuf, sizeof(vBuf), "%.2f km", km);
@@ -713,6 +734,7 @@ auto seg = aStar(cur, targetNode, tempC, blokiraniCvorovi, segMeters);
                 fleetSummary.append(fInfo);
                 totalMetersOut += vMeters;
             }
+        }
 
             cleanedOut = startUncleaned - uncleaned.size();
         };
