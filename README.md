@@ -1,6 +1,8 @@
 Ovdje se nalazi "Sarajevo Winter Engine". Napravljeni su u svrhu čišćenja Sarajeva u slučaju mečavine
 
 25 grtalica imamo na raspolaganju
+
+
   15 velikih su zadužene za čišćenje ključnih lokacija
       -tramvajske pruge
       -glavna cesta
