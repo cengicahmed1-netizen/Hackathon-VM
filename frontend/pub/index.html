@@ -46,7 +46,7 @@
         /* Footer i osnovni tamni izgled stranice */
         #pgfooter{
             display:block;
-            background:linear-gradient(to bottom,rgb(45,51,56),rgb(40,46,51));
+            background:linear-gradient(to bottom,rgb(45,51,56),rgb(33,37,41));
             width:100%;
             height:fit-content;
             margin-top:auto;
@@ -101,12 +101,12 @@
             <button id="blockModeBtn" class="btn btn-sm btn-outline-danger">🚧 Blokada: OFF</button>
             <!-- Pokretanje simulacije i gotov demo scenario -->
             <button id="playBtn" class="btn btn-sm btn-success" disabled>▶ Pokreni flotu</button>
-            <button id="demoBtn" class="btn btn-sm btn-primary">Go</button>
+            <button id="demoBtn" class="btn btn-sm btn-primary">🎬 Demo</button>
 
             <!-- Parametri vremena (temperatura za rizik poledice) -->
             <div class="d-flex align-items-center gap-2">
                 <input type="range" id = "tempSlider" min = "-20" max = "35" value="-2" class="form-range" style="width: 90px">
-                <span class="badge bg-info text-dark" id = "tempVal">-2°C</span>
+                <span class="badge bg-info text-dark" style = "width:50px;justify-content:center;" id = "tempVal">-2°C</span>
             </div>
 
             <!-- Odabir broja vozila u floti (podržano do 35) -->
@@ -115,7 +115,7 @@
                 <select id="vehicleCountSelect" class="form-select form-select-sm bg-dark text-light border-secondary btHover" style="width: auto;">
                     <option value="1">1 vozilo</option>
                     <option value="2">2 vozila</option>
-                    <option value="3">3 vozila</option>
+                    <option value="3" selected>3 vozila</option>
                     <option value="5">5 vozila</option>
                     <option value="10">10 vozila</option>
                     <option value="20">20 vozila</option>
@@ -129,19 +129,20 @@
             </div>
         </div>
     </div>
-
+</div>
+<div style="padding:5px;">
     <!-- Prikaz metrika, legende flote i same mape -->
     <div id="metricsRow" class="row g-2 mb-2"></div>
     <div id="fleetLegend" class="d-flex flex-wrap gap-2 mb-2"></div>
-    <div id="map"></div>
+    <div id="map" style="padding:5px;"></div>
 </div>
 
 <!-- Footer sa licencom -->
 <div id="pgfooter">
-    <p>
+    <p style="font-size:50%">
         Copyright (c) 2026 cimi cenga 
     </p>
-    <p style="font-size:10px;margin-bottom:10px">
+    <p style="font-size:35%;margin-bottom:10px">
         Permission is hereby granted, free of charge, to any person obtaining a copy
         of this software and associated documentation files (the "Software"), to deal
         in the Software without restriction, including without limitation the rights
@@ -250,8 +251,6 @@
     // --- Stanje ruta, stanica i animacije ---
     let clickedPoints = [];
     const routeLayer = L.layerGroup().addTo(map);
-    const smallRouteLayer = L.layerGroup().addTo(map); // uvijek ispod
-    const largeRouteLayer = L.layerGroup().addTo(map); // uvijek iznad
     let sverute = [];
     let grtalicamarkeri = [];
     let animfrejmID = null;
@@ -324,11 +323,8 @@
         clickedPoints = [];
         routeLayer.clearLayers();
         metricsRow.innerHTML = '';
-        fleetLegend.innerHTML = '';
         blokiraneZone = [];
         renderBlockedZones();
-        smallRouteLayer.clearLayers();
-largeRouteLayer.clearLayers();
         statusText.textContent = 'Klikći po mapi da dodaješ stanice (2 ili više tačaka).';
     }
 
@@ -360,11 +356,10 @@ largeRouteLayer.clearLayers();
             grtalicamarkeri.push(marker);
 
             const ocisceno = L.polyline([r.coords[0]], {
-    color: r.color || '#22c55e',
-    weight: r.weight || 6,
-    dashArray: r.dashArray || null,
-    opacity: 0.95
-}).addTo(routeLayer);
+                color: r.color || '#22c55e',
+                weight: 6,
+                opacity: 0.95 
+            }).addTo(routeLayer);
             const step = Math.max(1, Math.floor(r.coords.length / 250));
             return {coords: r.coords, marker, ocisceno, i: 0, step, done:false};
         });
@@ -400,7 +395,7 @@ largeRouteLayer.clearLayers();
     }
 
     // --- Glavni poziv ka C++ Drogon backendu (/api/solve) ---
-    async function recalculateRoute(autoPlay = false) {
+    async function recalculateRoute() {
         if (clickedPoints.length === 0) {
             resetRoute();
             return;
@@ -452,10 +447,6 @@ largeRouteLayer.clearLayers();
 
                 playBtn.disabled = sverute.length === 0;
 
-                if(autoPlay && sverute.length > 0){
-                    paliMasinu();
-                }
-
                 // Numerisani markeri posjeta po redoslijedu iz solvera
                 (data.markers || []).forEach(m => {
                     L.marker([m.lat, m.lng], {
@@ -479,8 +470,8 @@ largeRouteLayer.clearLayers();
                 fleetLegend.innerHTML = (data.fleet || []).map(v => {
                     const tip = v.type || (v.id <= 15 ? 'Velika' : 'Mala');
                     const trajanje = v.duration ? `• ${v.duration}` : '';
-                    const status = v.withinShift === false ? '⚠️ >8h' : (v.withinShift === true ? ' ✅' : '');
-                    const borderClass = v.withinShift === false ? 'border-danger' : 'border-secondary';
+                    const status = v.uSmjeni === false ? '⚠️ >8h' : (v.uSmjeni === true ? ' ✅' : '');
+                    const borderClass = v.uSmjeni === false ? 'border-danger' : 'border-secondary';
 
                     return `
         <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border ${borderClass} rounded px-2 py-1 small">
@@ -509,230 +500,31 @@ largeRouteLayer.clearLayers();
     });
 
     // Automatsko učitavanje prezentacijskog scenarija (baza, bolnice, škole i 1 blokada)
-   // --- Odvojena flota: Velike (15 kom, 10 km/h) vs Male (10 kom, 6 km/h) ---
-const LARGE_POINTS = [
-    // Baza (PMF Sarajevo — Zmaja od Bosne)
-    { lat: 43.8545, lng: 18.3941, tier: 3, name: 'PMF Sarajevo (Baza)' },
-
-    // Tier 1 - Bolnice
-    ...POIS.filter(p => p.tier === 1),
-
-    // Glavna tramvajska osa (Baščaršija -> Ilidža)
-    // Direktno na ulici Terezija (zapad / sredina / Skenderija)
-    // Terezija (zapad -> sredina -> Skenderija)
-{ lat: 43.85315, lng: 18.40810, tier: 1, name: 'Terezija (kod SCC)' },
-{ lat: 43.85430, lng: 18.41090, tier: 1, name: 'Terezija (sredina)' },
-{ lat: 43.85546, lng: 18.41316, tier: 1, name: 'Terezija (Skenderija)' },
-
-// Zmaja od Bosne / Bulevar (Pofalići -> Dolac Malta -> Čengić Vila -> Otoka)
-{ lat: 43.85290, lng: 18.38720, tier: 1, name: 'Zmaja od Bosne (Pofalići)' },
-{ lat: 43.85110, lng: 18.37950, tier: 1, name: 'Dolac Malta' },
-{ lat: 43.84980, lng: 18.37280, tier: 1, name: 'Čengić Vila' },
-    { lat: 43.8590, lng: 18.4300, tier: 1, name: 'Tramvaj: Baščaršija' },
-    { lat: 43.8591, lng: 18.4335, tier: 1, name: 'Tramvaj: Vijećnica' },
-    { lat: 43.8553, lng: 18.4083, tier: 1, name: 'Tramvaj: Marijin Dvor' },
-    { lat: 43.8486, lng: 18.3664, tier: 1, name: 'Tramvaj: Otoka' },
-    { lat: 43.8167, lng: 18.3000, tier: 1, name: 'Tramvaj/Bus: Ilidža' },
-
-    // Koridor lijeve obale / Terezija - Skenderija - Dobrinja (trolejbus/bus)
-    { lat: 43.8548, lng: 18.4142, tier: 1, name: 'Terezija / Skenderija' },
-    { lat: 43.8534, lng: 18.3995, tier: 1, name: 'Most Suade i Olge / Marijin Dvor' },
-    { lat: 43.8300, lng: 18.3586, tier: 1, name: 'Trolejbus/Bus: Dobrinja' }
-];
-
-const SMALL_POINTS = [
-    { lat: 43.8545, lng: 18.3941, tier: 3, name: 'PMF Sarajevo (Baza)' },
-    ...POIS.filter(p => p.tier === 2)
-];
-
-async function solveSplitFleet(autoPlay = false) {
-    statusText.textContent = 'Računam odvojene rute: 15 velikih (arterije/bolnice) + 10 malih (škole/uske ulice)...';
-
-    try {
-        const [resLarge, resSmall] = await Promise.all([
-            fetch('/api/solve', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    points: LARGE_POINTS,
-                    blocked: blokiraneZone,
-                    params: {
-                        tempC: parseFloat(tempSlider.value),
-                        optimizeOrder: true,
-                        vehicleCount: 15,
-                        fleetType: 'large'
-                    }
-                })
-            }).then(r => r.json()),
-
-            fetch('/api/solve', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    points: SMALL_POINTS,
-                    blocked: blokiraneZone,
-                    params: {
-                        tempC: parseFloat(tempSlider.value),
-                        optimizeOrder: true,
-                        vehicleCount: 10,
-                        fleetType: 'small'
-                    }
-                })
-            }).then(r => r.json())
-        ]);
-
-        routeLayer.clearLayers();
-smallRouteLayer.clearLayers();
-largeRouteLayer.clearLayers();
-sverute = [];
-gasiGrtalicu();
-
-console.log('LARGE paths:', (resLarge.paths || []).length, 'SMALL paths:', (resSmall.paths || []).length);
-
-// Male: žuta isprekidana, tanja (ide u donji sloj)
-(resSmall.paths || []).forEach(p => {
-    if (p.coords && p.coords.length >= 2) {
-        sverute.push({ coords: p.coords, color: '#f59e0b', weight: 3, dashArray: '6, 6', layer: smallRouteLayer });
-    }
-    L.polyline(p.coords, { color: '#f59e0b', weight: 3, opacity: 0.85, dashArray: '6, 6' }).addTo(smallRouteLayer);
-});
-
-// Velike: plava puna, deblja (ide u gornji sloj)
-(resLarge.paths || []).forEach(p => {
-    if (p.coords && p.coords.length >= 2) {
-        sverute.push({ coords: p.coords, color: '#00d2ff', weight: 6, dashArray: null, layer: largeRouteLayer });
-    }
-    L.polyline(p.coords, { color: '#00d2ff', weight: 6, opacity: 0.95 }).addTo(largeRouteLayer);
-});
-
-        // Male: žuta isprekidana linija (6 km/h)
-        
-
-        // Metrike (prikazujemo metrike velikih + malih ako su dostupne)
-        const allMetrics = [
-            ...(resLarge.metrics || []).map(m => ({ label: `Velike: ${m.label}`, value: m.value })),
-            ...(resSmall.metrics || []).map(m => ({ label: `Male: ${m.label}`, value: m.value }))
-        ];
-        metricsRow.innerHTML = allMetrics.map(m => `
-            <div class="col-auto">
-                <div class="bg-secondary bg-opacity-25 border border-secondary rounded px-3 py-1">
-                    <small class="text-secondary d-block">${m.label}</small>
-                    <strong>${m.value}</strong>
-                </div>
-            </div>
-        `).join('');
-
-        // Spojena legenda za obje flote
-        const combinedFleet = [...(resLarge.fleet || []), ...(resSmall.fleet || [])];
-        fleetLegend.innerHTML = combinedFleet.map(v => {
-            const isLarge = v.type === 'Velika';
-            const ikona = isLarge ? '🟦' : '🟨';
-            const status = v.withinShift === false ? ' ⚠️ >8h' : (v.withinShift === true ? ' ✅' : '');
-            const borderClass = v.withinShift === false ? 'border-danger' : 'border-secondary';
-            return `
-                <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border ${borderClass} rounded px-2 py-1 small">
-                    <span>${ikona} <strong>V${v.id} (${v.type || (isLarge ? 'Velika' : 'Mala')})</strong></span>
-                    <span class="text-secondary">${v.stops} st.</span>
-                    <span>${v.distance}${v.duration ? ' • ' + v.duration : ''}${status}</span>
-                </div>
-            `;
-        }).join('');
-
-        playBtn.disabled = sverute.length === 0;
-        statusText.textContent = `Aktivno: ${(resLarge.fleet || []).length} velikih (plave) + ${(resSmall.fleet || []).length} malih (žute).`;
-        if (autoPlay && sverute.length > 0) paliMasinu();
-    } catch (err) {
-        console.error('Greska u solveSplitFleet:', err);
-        statusText.textContent = 'Greška u komunikaciji sa C++ serverom.';
-    }
-}
-
-async function solveFullCity(autoPlay = false) {
-    statusText.textContent = 'Računam pokrivenost svih ulica u gradu (15 velikih + 10 malih)...';
-    try {
-        const res = await fetch('/api/solve', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                points: [{ lat: 43.8545, lng: 18.3941, tier: 3, name: 'PMF Sarajevo' }],
-                blocked: blokiraneZone,
-                params: {
-                    mode: 'fullCity',
-                    tempC: parseFloat(tempSlider.value),
-                    largeCount: 15,
-                    smallCount: 10
-                }
-            })
-        });
-        const data = await res.json();
-            routeLayer.clearLayers();
-smallRouteLayer.clearLayers();
-largeRouteLayer.clearLayers();
-        routeLayer.clearLayers();
-        sverute = [];
+    document.getElementById('demoBtn').addEventListener('click', () => {
         gasiGrtalicu();
+        optimizeSwitch.checked= true;
+        tempSlider.value = -6;
+        tempVal.textContent= '-6°C'
+        vehicleCountSelect.value = '3';
 
-        if (data.status !== 'ok') {
-            statusText.textContent = 'Greška: ' + data.message;
-            return;
-        }
-
-        // Crtaj prvo male (žute isprekidane), pa velike (plave pune) na vrhu
-        const paths = data.paths || [];
-        paths.filter(p => p.fleetType === 'small').forEach(p => {
-            sverute.push({ coords: p.coords, color: '#f59e0b', weight: 2, dashArray: '5, 5' });
-            L.polyline(p.coords, { color: '#f59e0b', weight: 2, opacity: 0.75, dashArray: '5, 5' }).addTo(routeLayer);
-        });
-        paths.filter(p => p.fleetType === 'large').forEach(p => {
-            sverute.push({ coords: p.coords, color: '#00d2ff', weight: 4, dashArray: null });
-            L.polyline(p.coords, { color: '#00d2ff', weight: 4, opacity: 0.9 }).addTo(routeLayer);
-        });
-
-        metricsRow.innerHTML = (data.metrics || []).map(m => `
-            <div class="col-auto">
-                <div class="bg-secondary bg-opacity-25 border border-secondary rounded px-3 py-1">
-                    <small class="text-secondary d-block">${m.label}</small>
-                    <strong>${m.value}</strong>
-                </div>
-            </div>
-        `).join('');
-
-        fleetLegend.innerHTML = (data.fleet || []).map(v => {
-            const isLarge = v.type === 'Velika';
-            const status = v.withinShift === false ? ' ⚠️ >8h' : ' ✅';
-            return `
-                <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border border-secondary rounded px-2 py-1 small">
-                    <span>${isLarge ? '🟦' : '🟨'} <strong>V${v.id} (${v.type})</strong></span>
-                    <span class="text-secondary">${v.stops} seg.</span>
-                    <span>${v.distance} • ${v.duration}${status}</span>
-                </div>
-            `;
-        }).join('');
-
-        playBtn.disabled = sverute.length === 0;
-        statusText.textContent = data.message;
-        if (autoPlay && sverute.length > 0) paliMasinu();
-    } catch (err) {
-        console.error(err);
-        statusText.textContent = 'Greška u komunikaciji sa C++ serverom.';
-    }
-
-}
-
-document.getElementById('demoBtn').addEventListener('click', () => {
-    gasiGrtalicu();
-    optimizeSwitch.checked = true;
-    tempSlider.value = -6;
-    tempVal.textContent = '-6°C';
-    vehicleCountSelect.value = '25';
-
-    clickedPoints = [...LARGE_POINTS, ...SMALL_POINTS.slice(1)];
-    blokiraneZone = [{ lat: 43.8575, lng: 18.4085, radiusM: 50 }];
-    renderBlockedZones();
-    map.setView([43.848, 18.375], 12);
-
-    solveFullCity(true);
-});
+        clickedPoints = [
+            // Baza (PMF Sarajevo)
+            { lat: 43.8545, lng: 18.3941, tier: 3, name: 'PMF Sarajevo' },
+            // Tier 1 - Bolnice
+            { lat: 43.869171, lng: 18.415607, tier: 1, name: 'KCUS' },
+            { lat: 43.858695, lng: 18.408397, tier: 1, name: 'Opća bolnica „Prim. dr. Abdulah Nakaš“' },
+            { lat: 43.85760,  lng: 18.43192,  tier: 1, name: 'Dom zdravlja Stari Grad' },
+            // Tier 2 - Škole
+            { lat: 43.857160, lng: 18.423654, tier: 2, name: 'Prva gimnazija' },
+            { lat: 43.852773, lng: 18.390555, tier: 2, name: 'Treća gimnazija' },
+            { lat: 43.831373, lng: 18.343316, tier: 2, name: 'Peta gimnazija' },
+            { lat: 43.876234, lng: 18.408848, tier: 2, name: 'Srednja medicinska škola - Jezero' }
+        ];
+        blokiraneZone = [{ lat: 43.8575, lng: 18.4085, radiusM: 50 }];
+        renderBlockedZones();
+        map.setView([43.8563, 18.405], 13);
+        recalculateRoute();
+    });
 
     optimizeSwitch.addEventListener('change', () => {
         if (clickedPoints.length >= 2) recalculateRoute();
