@@ -341,15 +341,35 @@ public:
                 paths.append(routeObj);
 
                 // Sažetak vozila za legendu flote na frontendu
+                
+                bool isVelika = (v < 15);
+                std::string tipVoz = isVelika ? "Velika" : "Mala";
+                double BrzinaKmH = isVelika ? 10.0 : 6.0;
+
+                double km = vMeters / 1000.0;
+                double sati = km / BrzinaKmH;
+                int ukupnoMin = static_cast<int>(std::round(sati * 60.0));
+                int h = ukupnoMin / 60.0;
+                int min = ukupnoMin % 60;
+                bool uSmjeni = (sati <= 8);
+
                 Json::Value fInfo;
                 fInfo["id"] = v + 1;
+                fInfo["type"] = tipVoz;
+                fInfo["speedKmh"] = BrzinaKmH;
                 fInfo["color"] = color;
                 fInfo["stops"] = static_cast<int>(routeWps.size() - 1);
-                char vBuf[32];
-                std::snprintf(vBuf, sizeof(vBuf), "%.2f km", vMeters / 1000.0);
-                fInfo["distance"] = std::string(vBuf);
-                fleetSummary.append(fInfo);
 
+                char vBuf[32];
+                std::snprintf(vBuf, sizeof(vBuf), "%.2f.km", km);
+                fInfo["distance"] = std::string(vBuf);
+
+                char tBuf[32];
+                std::snprintf(tBuf, sizeof(tBuf), "%dh %02dmin", h, min);
+                fInfo["duration"] = std::string(tBuf);
+                fInfo["withinShift"] = uSmjeni;
+
+                fleetSummary.append(fInfo);
                 totalFleetMeters += vMeters;
                 totalNodes += fullPath.size();
             }

@@ -114,7 +114,7 @@
                     <option value="5">5 vozila</option>
                     <option value="10">10 vozila</option>
                     <option value="20">20 vozila</option>
-                    <option value="35">35 vozila</option>
+                    <option value="25" selected>25 vozila(15 Velikih + 10 Malih)</option>
                 </select>
             </div>
             <span class="badge bg-success">Backend: C++ Drogon Connected</span>
@@ -454,14 +454,21 @@
                 `).join('');
 
                 // Legenda flote sa bojom, brojem stanica i kilometražom po vozilu
-                fleetLegend.innerHTML = (data.fleet || []).map(v => `
-                    <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border border-secondary rounded px-2 py-1 small">
-                        <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v.color};"></span>
-                        <strong>V${v.id}</strong>
-                        <span class="text-secondary">(${v.stops} st.)</span>
-                        <span>${v.distance}</span>
-                    </div>
-                `).join('');
+                fleetLegend.innerHTML = (data.fleet || []).map(v => {
+                    const tip = v.type || (v.id <= 15 ? 'Velika' : 'Mala');
+                    const trajanje = v.duration ? `• ${v.duration}` : '';
+                    const status = v.uSmjeni === false ? '⚠️ >8h' : (v.uSmjeni === true ? ' ✅' : '');
+                    const borderClass = v.uSmjeni === false ? 'border-danger' : 'border-secondary';
+
+                    return `
+        <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border ${borderClass} rounded px-2 py-1 small">
+            <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v.color};"></span>
+            <strong>V${v.id} (${tip})</strong>
+            <span class="text-secondary">${v.stops} st.</span>
+            <span>${v.distance}${trajanje}${status}</span>
+        </div>
+    `;
+                }).join('');
             } else {
                 renderTemporaryMarkers();
                 statusText.textContent = 'Greška: ' + data.message;
@@ -488,8 +495,8 @@
         vehicleCountSelect.value = '3';
 
         clickedPoints = [
-            // Baza (Pofalići / centar)
-            { lat: 43.8555, lng: 18.3955, tier: 3, name: 'Baza KJKP Rad' },
+            // Baza (PMF Sarajevo)
+            { lat: 43.8545, lng: 18.3941, tier: 3, name: 'PMF Sarajevo' },
             // Tier 1 - Bolnice
             { lat: 43.869171, lng: 18.415607, tier: 1, name: 'KCUS' },
             { lat: 43.858695, lng: 18.408397, tier: 1, name: 'Opća bolnica „Prim. dr. Abdulah Nakaš“' },
