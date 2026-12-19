@@ -46,7 +46,7 @@
         /* Footer i osnovni tamni izgled stranice */
         #pgfooter{
             display:block;
-            background:linear-gradient(to bottom,rgb(45,51,56),rgb(40,46,51));
+            background:linear-gradient(to bottom,rgb(45,51,56),rgb(33,37,41));
             width:100%;
             height:100px;
             margin-top:auto;
@@ -59,9 +59,14 @@
         #mainContainer{
             margin-bottom:100px;
         }
+        #gornjaTraka{
+            min-width:100%;
+            background:linear-gradient(to bottom,rgb(45,51,56),rgb(40,46,51));
+            padding:5px;
+        }
         body{
             background-color:rgb(33,37,41);
-            color:rgb(245, 245, 245);
+            color:rgb(231, 231, 231);
             min-height:100vh;
             display:flex;
             flex-direction:column;
@@ -69,8 +74,7 @@
     </style>
 </head>
 <body>
-
-<div class="container-fluid py-3" id="mainContainer">
+    <div id="gornjaTraka">
     <!-- Gornja kontrolna traka za dispečera -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <div>
@@ -101,7 +105,7 @@
             <!-- Parametri vremena (temperatura za rizik poledice) -->
             <div class="d-flex align-items-center gap-2">
                 <input type="range" id = "tempSlider" min = "-20" max = "35" value="-2" class="form-range" style="width: 90px">
-                <span class="badge bg-info text-dark" id = "tempVal">-2°C</span>
+                <span class="badge bg-info text-dark" style = "width:50px;justify-content:center;" id = "tempVal">-2°C</span>
             </div>
 
             <!-- Odabir broja vozila u floti (podržano do 35) -->
@@ -120,19 +124,20 @@
             <span class="badge bg-success">Backend: C++ Drogon Connected</span>
         </div>
     </div>
-
+</div>
+<div style="padding:5px;">
     <!-- Prikaz metrika, legende flote i same mape -->
     <div id="metricsRow" class="row g-2 mb-2"></div>
     <div id="fleetLegend" class="d-flex flex-wrap gap-2 mb-2"></div>
-    <div id="map"></div>
+    <div id="map" style="padding:5px;"></div>
 </div>
 
 <!-- Footer sa licencom -->
 <div id="pgfooter">
-    <p>
+    <p style="font-size:50%">
         Copyright (c) 2026 cimi cenga 
     </p>
-    <p style="font-size:10px;margin-bottom:10px">
+    <p style="font-size:35%;margin-bottom:10px">
         Permission is hereby granted, free of charge, to any person obtaining a copy
         of this software and associated documentation files (the "Software"), to deal
         in the Software without restriction, including without limitation the rights
