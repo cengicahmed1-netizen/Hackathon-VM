@@ -138,6 +138,10 @@ public:
             out["message"] = "OSM graf nije ucitan!";
             return out;
         }
+        if (input.isMember("params") && input["params"].isMember("mode") &&
+    input["params"]["mode"].asString() == "fullCity") {
+    return rijesiCijeliGrad(input);
+}
         if (!input.isMember("points") || input["points"].size() < 2) {
             out["status"] = "error";
             out["message"] = "Potrebne su najmanje 2 tacke.";
@@ -146,16 +150,21 @@ public:
 
         // Čitanje parametara iz frontend zahtjeva (ograničenje flote: 1 do 35 vozila)
         double tempC = -2.0;
-        bool optimizeOrder = false;
-        int brVozila = 1;
-        if (input.isMember("params")) {
-            if (input["params"].isMember("tempC"))
-                tempC = input["params"]["tempC"].asDouble();
-            if (input["params"].isMember("optimizeOrder"))
-                optimizeOrder = input["params"]["optimizeOrder"].asBool();
-            if (input["params"].isMember("vehicleCount"))
-                brVozila = std::max(1, std::min(35, input["params"]["vehicleCount"].asInt()));
-        }
+bool optimizeOrder = false;
+int brVozila = 1;
+std::string fleetType = "auto";
+
+if (input.isMember("params")) {
+    if (input["params"].isMember("tempC"))
+        tempC = input["params"]["tempC"].asDouble();
+    if (input["params"].isMember("optimizeOrder"))
+        optimizeOrder = input["params"]["optimizeOrder"].asBool();
+    if (input["params"].isMember("vehicleCount"))
+        brVozila = std::max(1, std::min(35, input["params"]["vehicleCount"].asInt()));
+    if (input["params"].isMember("fleetType"))
+        fleetType = input["params"]["fleetType"].asString();
+}
+
 
         // Označavanje svih OSM čvorova koji padaju unutar aktivnih blokiranih zona
         std::unordered_set<long long> blokiraniCvorovi;
@@ -323,56 +332,55 @@ public:
             }
 
             if (!fullPath.empty()) {
-                std::string color = palette[v % palette.size()];
-                Json::Value routeObj;
-                routeObj["vehicleId"] = v + 1;
-                routeObj["color"] = color;
-                routeObj["weight"] = (activeVehicleLimit > 10) ? 3 : 5;
-                routeObj["opacity"] = (activeVehicleLimit > 10) ? 0.65 : 0.9;
+    std::string color = palette[v % palette.size()];
+    Json::Value routeObj;
+    routeObj["vehicleId"] = v + 1;
+    routeObj["color"] = color;
+    routeObj["weight"] = (activeVehicleLimit > 10) ? 3 : 5;
+    routeObj["opacity"] = (activeVehicleLimit > 10) ? 0.65 : 0.9;
 
-                Json::Value coords(Json::arrayValue);
-                for (long long id : fullPath) {
-                    Json::Value pt(Json::arrayValue);
-                    pt.append(osmNodes()[id].lat);
-                    pt.append(osmNodes()[id].lng);
-                    coords.append(pt);
-                }
-                routeObj["coords"] = coords;
-                paths.append(routeObj);
+    Json::Value coords(Json::arrayValue);
+    for (long long id : fullPath) {
+        Json::Value pt(Json::arrayValue);
+        pt.append(osmNodes()[id].lat);
+        pt.append(osmNodes()[id].lng);
+        coords.append(pt);
+    }
+    routeObj["coords"] = coords;
+    paths.append(routeObj);
 
-                // Sažetak vozila za legendu flote na frontendu
-                
-                bool isVelika = (v < 15);
-                std::string tipVoz = isVelika ? "Velika" : "Mala";
-                double BrzinaKmH = isVelika ? 10.0 : 6.0;
+    // Tip vozila i procjena trajanja smjene (limit 8h)
+    bool isVelika = (fleetType == "large") ? true : (fleetType == "small" ? false : (v < 15));
+    std::string tipVoz = isVelika ? "Velika" : "Mala";
+    double BrzinaKmH = isVelika ? 10.0 : 6.0;
 
-                double km = vMeters / 1000.0;
-                double sati = km / BrzinaKmH;
-                int ukupnoMin = static_cast<int>(std::round(sati * 60.0));
-                int h = ukupnoMin / 60.0;
-                int min = ukupnoMin % 60;
-                bool uSmjeni = (sati <= 8);
+    double km = vMeters / 1000.0;
+    double sati = km / BrzinaKmH;
+    int ukupnoMin = static_cast<int>(std::round(sati * 60.0));
+    int h = ukupnoMin / 60;
+    int min = ukupnoMin % 60;
+    bool uSmjeni = (sati <= 8.0);
 
-                Json::Value fInfo;
-                fInfo["id"] = v + 1;
-                fInfo["type"] = tipVoz;
-                fInfo["speedKmh"] = BrzinaKmH;
-                fInfo["color"] = color;
-                fInfo["stops"] = static_cast<int>(routeWps.size() - 1);
+    Json::Value fInfo;
+    fInfo["id"] = v + 1;
+    fInfo["type"] = tipVoz;
+    fInfo["speedKmh"] = BrzinaKmH;
+    fInfo["color"] = color;
+    fInfo["stops"] = static_cast<int>(routeWps.size() - 1);
 
-                char vBuf[32];
-                std::snprintf(vBuf, sizeof(vBuf), "%.2f.km", km);
-                fInfo["distance"] = std::string(vBuf);
+    char vBuf[32];
+    std::snprintf(vBuf, sizeof(vBuf), "%.2f km", km);
+    fInfo["distance"] = std::string(vBuf);
 
-                char tBuf[32];
-                std::snprintf(tBuf, sizeof(tBuf), "%dh %02dmin", h, min);
-                fInfo["duration"] = std::string(tBuf);
-                fInfo["withinShift"] = uSmjeni;
+    char tBuf[32];
+    std::snprintf(tBuf, sizeof(tBuf), "%dh %02dmin", h, min);
+    fInfo["duration"] = std::string(tBuf);
+    fInfo["withinShift"] = uSmjeni;
 
-                fleetSummary.append(fInfo);
-                totalFleetMeters += vMeters;
-                totalNodes += fullPath.size();
-            }
+    fleetSummary.append(fInfo);
+    totalFleetMeters += vMeters;
+    totalNodes += fullPath.size();
+}
 
             // Markeri za pojedinačne stanice koje čisti vozilo v
             for (size_t i = 1; i < routeWps.size(); ++i) {
@@ -414,6 +422,327 @@ public:
         out["paths"] = paths;
         out["fleet"] = fleetSummary;
 
+        return out;
+    }
+
+    // Full-street coverage (Arc Routing): 15 velikih (arterije/secondary) + 10 malih (ostale ulice)
+    static Json::Value rijesiCijeliGrad(const Json::Value& input) {
+        Json::Value out;
+        if (osmNodes().empty()) {
+            out["status"] = "error";
+            out["message"] = "OSM graf nije ucitan!";
+            return out;
+        }
+
+        double tempC = -2.0;
+        int largeCount = 15;
+        int smallCount = 10;
+        double depotLat = 43.8545; // PMF Sarajevo
+        double depotLng = 18.3941;
+
+        if (input.isMember("params")) {
+            if (input["params"].isMember("tempC"))
+                tempC = input["params"]["tempC"].asDouble();
+            if (input["params"].isMember("largeCount"))
+                largeCount = std::max(0, std::min(30, input["params"]["largeCount"].asInt()));
+            if (input["params"].isMember("smallCount"))
+                smallCount = std::max(0, std::min(30, input["params"]["smallCount"].asInt()));
+        }
+        if (input.isMember("points") && input["points"].size() >= 1) {
+            depotLat = input["points"][0]["lat"].asDouble();
+            depotLng = input["points"][0]["lng"].asDouble();
+        }
+
+        // Aktivne blokade
+        std::unordered_set<long long> blokiraniCvorovi;
+        if (input.isMember("blocked") && input["blocked"].isArray()) {
+            for (const auto& b : input["blocked"]) {
+                if (!b.isMember("lat") || !b.isMember("lng")) continue;
+                double bLat = b["lat"].asDouble();
+                double bLng = b["lng"].asDouble();
+                double radiusM = b.isMember("radiusM") ? b["radiusM"].asDouble() : 50.0;
+                for (const auto& [id, node] : osmNodes()) {
+                    if (osmAdj().find(id) == osmAdj().end()) continue;
+                    if (haversineMeters(bLat, bLng, node.lat, node.lng) <= radiusM) {
+                        blokiraniCvorovi.insert(id);
+                    }
+                }
+            }
+        }
+
+        long long depotId = nadjiNajbliziCvor(depotLat, depotLng);
+        if (depotId == -1) {
+            out["status"] = "error";
+            out["message"] = "Nije moguce naci bazu u OSM grafu.";
+            return out;
+        }
+
+        // Neusmjerena grana (u < v)
+        struct EdgeKey {
+            long long u, v;
+            bool operator==(const EdgeKey& o) const { return u == o.u && v == o.v; }
+        };
+        struct EdgeKeyHash {
+            size_t operator()(const EdgeKey& k) const {
+                size_t h1 = std::hash<long long>{}(k.u);
+                size_t h2 = std::hash<long long>{}(k.v);
+                return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6) + (h1 >> 2));
+            }
+        };
+        auto makeKey = [](long long a, long long b) -> EdgeKey {
+            return (a < b) ? EdgeKey{a, b} : EdgeKey{b, a};
+        };
+
+        struct TargetEdge {
+            long long u, v;
+            double weight;
+            double faktor;
+            bool isLarge;
+        };
+
+        // 1. Prikupi sve neusmjerene ulice iz grafa i podijeli na Velike (<= 1.3) i Male (> 1.3)
+        std::unordered_set<EdgeKey, EdgeKeyHash> seen;
+        std::vector<TargetEdge> largeEdges;
+        std::vector<TargetEdge> smallEdges;
+
+        for (const auto& [u, edges] : osmAdj()) {
+            if (blokiraniCvorovi.count(u)) continue;
+            for (const auto& e : edges) {
+                if (blokiraniCvorovi.count(e.to)) continue;
+                EdgeKey k = makeKey(u, e.to);
+                if (seen.count(k)) continue;
+                seen.insert(k);
+
+                if (e.faktor <= 1.3) {
+                    largeEdges.push_back({u, e.to, e.weight, e.faktor, true});
+                } else {
+                    smallEdges.push_back({u, e.to, e.weight, e.faktor, false});
+                }
+            }
+        }
+
+        Json::Value paths(Json::arrayValue);
+        Json::Value fleetSummary(Json::arrayValue);
+        Json::Value markers(Json::arrayValue);
+
+        // Marker baze
+        {
+            Json::Value mk;
+            mk["lat"] = depotLat;
+            mk["lng"] = depotLng;
+            mk["step"] = 0;
+            mk["tier"] = 3;
+            mk["vehicle"] = 0;
+            mk["title"] = "Baza (PMF Sarajevo)";
+            mk["info"] = "Start za " + std::to_string(largeCount) + " velikih + " + std::to_string(smallCount) + " malih vozila";
+            markers.append(mk);
+        }
+
+        double totalLargeMeters = 0.0, totalSmallMeters = 0.0;
+        size_t cleanedLarge = 0, cleanedSmall = 0;
+        int nextVehicleId = 1;
+
+        // Pomoćna lambda koja raspoređuje jednu flotu (veliku ili malu) po njenim ulicama
+        auto runFleet = [&](const std::vector<TargetEdge>& pool, int count, bool isLarge, double speedKmh, double& totalMetersOut, size_t& cleanedOut) {
+            if (count <= 0 || pool.empty()) return;
+
+            std::unordered_set<EdgeKey, EdgeKeyHash> uncleaned;
+            std::unordered_set<long long> activeNodes;
+            for (const auto& te : pool) {
+                uncleaned.insert(makeKey(te.u, te.v));
+                activeNodes.insert(te.u);
+                activeNodes.insert(te.v);
+            }
+
+            // Ograničenje smjene: 8 sati (Velike: 80 km, Male: 48 km)
+            double maxMeters = speedKmh * 8.0 * 1000.0;
+            size_t startUncleaned = uncleaned.size();
+
+            
+
+            for (int i = 0; i < count && !uncleaned.empty(); ++i) {
+                std::vector<long long> fullPath;
+                fullPath.push_back(depotId);
+                long long cur = depotId;
+                double vMeters = 0.0;
+                int vCleanedEdges = 0;
+                int deadFails = 0;
+int astarJumps = 0;
+                if (!isLarge) {
+                    static const std::vector<std::pair<double, double>> smallSectors = {
+                        {43.8692, 18.4156}, // KCUS / Jezero
+                        {43.8650, 18.4270}, // Hrastovi / Sedrenik
+                        {43.8590, 18.4350}, // Stari Grad / Vratnik
+                        {43.8535, 18.4250}, // Bistrik / Mahmutovac
+                        {43.8485, 18.3950}, // Grbavica / Hrasno
+                        {43.8486, 18.3664}, // Otoka / Dolac Malta
+                        {43.8440, 18.3450}, // Alipašino / Nedžarići
+                        {43.8316, 18.3435}, // Dobrinja
+                        {43.8310, 18.3060}, // Ilidža
+                        {43.8620, 18.3900}  // Pofalići / Velešići
+                    };
+
+                    auto [sLat, sLng] = smallSectors[i % smallSectors.size()];
+                    long long startNode = nadjiNajbliziCvor(sLat, sLng);
+                    if (startNode != -1 && startNode != cur) {
+                        double segMeters = 0.0;
+                        auto seg = aStar(cur, startNode, tempC, blokiraniCvorovi, segMeters);
+                        if (!seg.empty()) {
+                            for (size_t s = 0; s + 1 < seg.size(); ++s) {
+                                EdgeKey ek = makeKey(seg[s], seg[s + 1]);
+                                if (uncleaned.erase(ek)) vCleanedEdges++;
+                                fullPath.push_back(seg[s + 1]);
+                            }
+                            vMeters += segMeters;
+                            cur = startNode;
+                        }
+                    }
+                }
+while (vMeters < maxMeters && !uncleaned.empty() && deadFails < 5 && astarJumps < 200) {
+                    // A) Prvo provjeri ima li direktno susjedne neočišćene ulice
+                    long long bestNext = -1;
+                    double bestWeight = 0.0;
+                    for (const auto& e : osmAdj()[cur]) {
+                        if (blokiraniCvorovi.count(e.to)) continue;
+                        EdgeKey k = makeKey(cur, e.to);
+                        if (uncleaned.count(k)) {
+                            bestNext = e.to;
+                            bestWeight = e.weight;
+                            break;
+                        }
+                    }
+
+                    if (bestNext != -1) {
+                        uncleaned.erase(makeKey(cur, bestNext));
+                        vCleanedEdges++;
+                        vMeters += bestWeight;
+                        cur = bestNext;
+                        fullPath.push_back(cur);
+                        deadFails = 0;
+                        continue;
+                    }
+
+                    // B) Ako nema susjedne neočišćene ulice, nađi najbližu preostalu ulicu i poveži preko A*
+                    long long targetNode = -1;
+                    double bestDist = std::numeric_limits<double>::max();
+                    const auto& cNode = osmNodes()[cur];
+
+                    for (const auto& k : uncleaned) {
+                        const auto& nu = osmNodes()[k.u];
+                        double du = haversineMeters(cNode.lat, cNode.lng, nu.lat, nu.lng);
+                        if (du < bestDist) {
+                            bestDist = du;
+                            targetNode = k.u;
+                        }
+                        const auto& nv = osmNodes()[k.v];
+                        double dv = haversineMeters(cNode.lat, cNode.lng, nv.lat, nv.lng);
+                        if (dv < bestDist) {
+                            bestDist = dv;
+                            targetNode = k.v;
+                        }
+                    }
+
+                    if (targetNode == -1) break;
+
+                    astarJumps++;
+double segMeters = 0.0;
+auto seg = aStar(cur, targetNode, tempC, blokiraniCvorovi, segMeters);
+                    if (seg.empty()) {
+                        // Ukloni nedostižne grane vezane uz ovaj čvor da se petlja ne vrti u krug
+                        for (auto it = uncleaned.begin(); it != uncleaned.end(); ) {
+                            if (it->u == targetNode || it->v == targetNode) it = uncleaned.erase(it);
+                            else ++it;
+                        }
+                        deadFails++;
+                        continue;
+                    }
+
+                    // Označi i sve ciljne ulice preko kojih smo usput prošli tokom A* transfera
+                    for (size_t s = 0; s + 1 < seg.size(); ++s) {
+                        EdgeKey ek = makeKey(seg[s], seg[s + 1]);
+                        if (uncleaned.erase(ek)) vCleanedEdges++;
+                        fullPath.push_back(seg[s + 1]);
+                    }
+                    vMeters += segMeters;
+                    cur = targetNode;
+                    deadFails = 0;
+                }
+
+                if (fullPath.size() < 2) continue;
+
+                int vid = nextVehicleId++;
+                std::string color = isLarge ? "#00d2ff" : "#f59e0b";
+
+                Json::Value routeObj;
+                routeObj["vehicleId"] = vid;
+                routeObj["fleetType"] = isLarge ? "large" : "small";
+                routeObj["color"] = color;
+                routeObj["weight"] = isLarge ? 4 : 2;
+                routeObj["opacity"] = isLarge ? 0.9 : 0.75;
+
+                Json::Value coords(Json::arrayValue);
+                for (long long nid : fullPath) {
+                    Json::Value pt(Json::arrayValue);
+                    pt.append(osmNodes()[nid].lat);
+                    pt.append(osmNodes()[nid].lng);
+                    coords.append(pt);
+                }
+                routeObj["coords"] = coords;
+                paths.append(routeObj);
+
+                double km = vMeters / 1000.0;
+                double sati = km / speedKmh;
+                int ukupnoMin = static_cast<int>(std::round(sati * 60.0));
+
+                Json::Value fInfo;
+                fInfo["id"] = vid;
+                fInfo["type"] = isLarge ? "Velika" : "Mala";
+                fInfo["speedKmh"] = speedKmh;
+                fInfo["color"] = color;
+                fInfo["stops"] = vCleanedEdges; // broj očišćenih uličnih segmenata
+
+                char vBuf[32];
+                std::snprintf(vBuf, sizeof(vBuf), "%.2f km", km);
+                fInfo["distance"] = std::string(vBuf);
+
+                char tBuf[32];
+                std::snprintf(tBuf, sizeof(tBuf), "%dh %02dmin", ukupnoMin / 60, ukupnoMin % 60);
+                fInfo["duration"] = std::string(tBuf);
+                fInfo["withinShift"] = (sati <= 8.0);
+
+                fleetSummary.append(fInfo);
+                totalMetersOut += vMeters;
+            }
+
+            cleanedOut = startUncleaned - uncleaned.size();
+        };
+
+        // Prvo male (da budu ispod u JSON nizu), onda velike (na vrhu)
+        runFleet(smallEdges, smallCount, false, 6.0, totalSmallMeters, cleanedSmall);
+        runFleet(largeEdges, largeCount, true, 10.0, totalLargeMeters, cleanedLarge);
+
+        out["status"] = "ok";
+        out["message"] = "Cijeli grad: Velike " + std::to_string(cleanedLarge) + "/" + std::to_string(largeEdges.size()) +
+                         " ulica • Male " + std::to_string(cleanedSmall) + "/" + std::to_string(smallEdges.size()) + " ulica";
+
+        Json::Value metrics(Json::arrayValue);
+        auto addMetric = [&](const std::string& label, const std::string& val) {
+            Json::Value m;
+            m["label"] = label;
+            m["value"] = val;
+            metrics.append(m);
+        };
+        char totBuf[32];
+        std::snprintf(totBuf, sizeof(totBuf), "%.1f km", (totalLargeMeters + totalSmallMeters) / 1000.0);
+        addMetric("Ukupno pređeno", std::string(totBuf));
+        addMetric("Glavne ulice (Velike)", std::to_string(cleanedLarge) + "/" + std::to_string(largeEdges.size()));
+        addMetric("Sporedne ulice (Male)", std::to_string(cleanedSmall) + "/" + std::to_string(smallEdges.size()));
+        addMetric("Prosj. rizik leda", std::to_string(static_cast<int>(getrizikled(540.0, tempC) * 100)) + "%");
+
+        out["metrics"] = metrics;
+        out["markers"] = markers;
+        out["paths"] = paths;
+        out["fleet"] = fleetSummary;
         return out;
     }
 
@@ -477,10 +806,15 @@ private:
         double ukUd = 0.0;
         pq.push(std::make_pair(haversineMeters(osmNodes()[startId].lat, osmNodes()[startId].lng,
                                                osmNodes()[goalId].lat, osmNodes()[goalId].lng), startId));
-
+        int maxSteps = 20000;
         while (!pq.empty()) {
+            if(--maxSteps <= 0) break;
             auto [f, current] = pq.top();
             pq.pop();
+
+            double curH = haversineMeters(osmNodes()[current].lat, osmNodes()[current].lng,
+                                          osmNodes()[goalId].lat, osmNodes()[goalId].lng);
+            if (gScore.count(current) && f > gScore[current] + curH + 1e-6) continue;
 
             // Rekonstrukcija pronađene putanje i obračun stvarne dužine u metrima
             if (current == goalId) {
