@@ -80,9 +80,8 @@
     </style>
 </head>
 <body class="scrBar">
-    <div id="gornjaTraka">
     <!-- Gornja kontrolna traka za dispečera -->
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2" id="gornjaTraka">
         <div>
             <h3 class="mb-0">❄️ Sarajevo Winter Engine</h3>
             <small class="text-secondary" id="statusText">Klikći po mapi da dodaješ stanice (2 ili više tačaka).</small>
@@ -96,12 +95,12 @@
             </div>
 
             <!-- Kontrole stanica, blokada i prioriteta -->
-            <button id="undoBtn" class="btn btn-sm btn-outline-warning">Vrati zadnju</button>
+            <button id="undoBtn" class="btn btn-sm btn-outline-warning">↶</button>
             <button id="clearBtn" class="btn btn-sm btn-outline-light">Očisti rutu</button>
             <button id="blockModeBtn" class="btn btn-sm btn-outline-danger">🚧 Blokada: OFF</button>
             <!-- Pokretanje simulacije i gotov demo scenario -->
-            <button id="playBtn" class="btn btn-sm btn-success" disabled>▶ Pokreni flotu</button>
-            <button id="demoBtn" class="btn btn-sm btn-primary">Go</button>
+            <button id="playBtn" class="btn btn-sm btn-success" disabled>▶︎ Pokreni flotu</button>
+            <button id="demoBtn" class="btn btn-sm btn-primary">Demo</button>
 
             <!-- Parametri vremena (temperatura za rizik poledice) -->
             <div class="d-flex align-items-center gap-2">
@@ -133,11 +132,12 @@
     <!-- Prikaz metrika, legende flote i same mape -->
     <div id="metricsRow" class="row g-2 mb-2"></div>
     <div id="fleetLegend" class="d-flex flex-wrap gap-2 mb-2"></div>
-    <div id="map"></div>
-</div>
+    <div style="padding:5px">
+        <div id="map"></div>
+    </div>
 
 <!-- Footer sa licencom -->
-<div id="pgfooter">
+<div id="pgfooter" style="margin-top:100px">
     <p>
         Copyright (c) 2026 cimi cenga 
     </p>
