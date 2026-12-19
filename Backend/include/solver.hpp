@@ -4,6 +4,9 @@
 #include <vector>
 #include <string>
 #include <cmath>
+#include <random>
+#include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <queue>
 #include <limits>
@@ -399,8 +402,8 @@ if (input.isMember("params")) {
 
         out["status"] = "ok";
         out["message"] = "Flota: " + std::to_string(activeVehicleLimit) + " vozila rasporedjeno na " +
-                         std::to_string(targets.size()) + " stanica" +
-                         (failedSegments > 0 ? (" • " + std::to_string(failedSegments) + " nedostupnih segmenata") : "");
+            std::to_string(targets.size()) + " stanica" +
+            (failedSegments > 0 ? (" • " + std::to_string(failedSegments) + " nedostupnih segmenata") : "");
 
         // Zbirne metrike za prikaz u vrhu aplikacije
         Json::Value metrics(Json::arrayValue);
@@ -545,6 +548,10 @@ if (input.isMember("params")) {
         // Pomoćna lambda koja raspoređuje jednu flotu (veliku ili malu) po njenim ulicama
         auto runFleet = [&](const std::vector<TargetEdge>& pool, int count, bool isLarge, double speedKmh, double& totalMetersOut, size_t& cleanedOut) {
             if (count <= 0 || pool.empty()) return;
+            static bool seeded = false;
+            if(!seeded){
+                std::srand(0);
+            }
 
             std::unordered_set<EdgeKey, EdgeKeyHash> uncleaned;
             std::unordered_set<long long> activeNodes;
@@ -562,8 +569,10 @@ if (input.isMember("params")) {
 
             
             int maxShifts = 3;
+            std::vector<bool> isBroken(count, false);
             for(int shift = 1; shift <= maxShifts && !uncleaned.empty(); ++shift){
             for (int i = 0; i < count && !uncleaned.empty(); ++i) {
+                if(isBroken[i]) continue;
                 std::vector<long long> fullPath;
                 fullPath.push_back(depotId);
                 long long cur = depotId;
@@ -571,6 +580,8 @@ if (input.isMember("params")) {
                 int vCleanedEdges = 0;
                 int deadFails = 0;
                 int astarJumps = 0;
+                bool broken = false;
+                int nextBreakdownCheck = 0;
                 if (!isLarge && shift== 1) {
                     static const std::vector<std::pair<double, double>> smallSectors = {
                         {43.8692, 18.4156}, // KCUS / Jezero
@@ -603,6 +614,14 @@ if (input.isMember("params")) {
                     }
                     while (vMeters < workLimit && !uncleaned.empty() && deadFails < 5 && astarJumps < 200) {
                     // A) Prvo provjeri ima li direktno susjedne neočišćene ulice
+                    if(fullPath.size() >= nextBreakdownCheck){
+                        nextBreakdownCheck += 500;
+                        if(std::rand() % 100 < 0.01){
+                            broken = true;
+                            isBroken[i] = true;
+                            break;
+                        }
+                    }
                     long long bestNext = -1;
                     double bestWeight = 0.0;
                     for (const auto& e : osmAdj()[cur]) {
@@ -672,7 +691,7 @@ if (input.isMember("params")) {
                 }
             
 
-                if(cur != depotId){
+                if(!broken && cur != depotId){
                     double backMeters = 0.0;
                     auto backSeg = aStar(cur, depotId, tempC, blokiraniCvorovi, backMeters);
 
@@ -684,6 +703,17 @@ if (input.isMember("params")) {
                         }
                         vMeters += backMeters;
                         cur = depotId;
+                    }
+                    
+                    if(broken){
+                        Json::Value mk;
+                        mk["lat"] = osmNodes()[cur].lat,
+                        mk["lng"] = osmNodes()[cur].lng,
+                        mk["step"] = 0;
+                        mk["tier"] = 1;
+                        mk["vehicle"] = nextVehicleId;
+                        mk["title"] = "🔧 KVAR: V" + std::to_string(nextVehicleId) + " (S" + std::to_string(shift) + ")";
+                        mk["info"] = "Vozilo stalo nakon " + std::to_string(fullPath.size()) + " cvorova i iskljuceno iz daljih smjena.";
                     }
                 }
 
@@ -699,6 +729,7 @@ if (input.isMember("params")) {
                 routeObj["weight"] = isLarge ? 4 : 2;
                 routeObj["opacity"] = isLarge ? 0.9 : 0.75;
                 routeObj["shift"] = shift;
+                routeObj["broken"] = broken;
 
                 Json::Value coords(Json::arrayValue);
                 for (long long nid : fullPath) {
@@ -721,6 +752,7 @@ if (input.isMember("params")) {
                 fInfo["color"] = color;
                 fInfo["stops"] = vCleanedEdges; // broj očišćenih uličnih segmenata
                 fInfo["shift"] = shift;
+                fInfo["broken"] = broken;
 
                 char vBuf[32];
                 std::snprintf(vBuf, sizeof(vBuf), "%.2f km", km);

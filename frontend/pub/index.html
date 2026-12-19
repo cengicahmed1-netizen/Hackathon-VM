@@ -324,7 +324,20 @@
         clickedPoints = [];
         routeLayer.clearLayers();
         metricsRow.innerHTML = '';
-        fleetLegend.innerHTML = '';
+        fleetLegend.innerHTML = (data.fleet || []).map(v => {
+    const isLarge = v.type === 'Velika';
+    const status = v.broken ? ' 🔧 BROKEN' : (v.withinShift === false ? ' ⚠️ >8h' : ' ✅');
+    const borderClass = v.broken ? 'border-danger' : 'border-secondary';
+    const badgeStyle = v.broken ? 'color:#ef4444; font-weight:bold;' : '';
+    return `
+        <div class="d-flex align-items-center gap-2 bg-secondary bg-opacity-25 border ${borderClass} rounded px-2 py-1 small">
+            <span>${isLarge ? '🟦' : '🟨'} <strong>S${v.shift || 1} • V${v.id} (${v.type})</strong></span>
+            <span class="text-secondary">${v.stops} seg.</span>
+            <span>${v.distance} • ${v.duration}</span>
+            <span style="${badgeStyle}">${status}</span>
+        </div>
+    `;
+}).join('');
         blokiraneZone = [];
         renderBlockedZones();
         smallRouteLayer.clearLayers();
@@ -343,61 +356,82 @@ largeRouteLayer.clearLayers();
     }
 
     // Pokreće istovremenu animaciju svih aktivnih vozila duž njihovih ruta
-    function paliMasinu(){
-        if(sverute.length === 0) return;
-        gasiGrtalicu();
+    function paliMasinu() {
+    if (sverute.length === 0) return;
+    gasiGrtalicu();
 
-        const ikonaGrtalice=L.divIcon({
-            className: '',
-            html: '<div style="font-size:24px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));">🚜</div>',
-            iconSize: [28, 28],
-            iconAnchor: [14, 14]
-        });
+    const ikonaGrtalice = L.divIcon({
+        className: '',
+        html: '<div style="font-size:24px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));">🚜</div>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+    });
 
-        // Priprema markera i linije očišćenog traga za svako vozilo
-        const aktivnaVozila = sverute.filter(r => r.coords && r.coords.length >= 2).map(r =>{
-            const marker = L.marker(r.coords[0], {icon: ikonaGrtalice, zIndexOffset:1000}).addTo(map);
-            grtalicamarkeri.push(marker);
+    // Nađi sve smjene koje postoje (npr. [1, 2, 3]) i sortiraj ih
+    const smjene = [...new Set(sverute.map(r => r.shift || 1))].sort((a, b) => a - b);
+    let idxSmjene = 0;
 
-            const ocisceno = L.polyline([r.coords[0]], {
-    color: r.color || '#22c55e',
-    weight: r.weight || 6,
-    dashArray: r.dashArray || null,
-    opacity: 0.95
-}).addTo(routeLayer);
-            const step = Math.max(1, Math.floor(r.coords.length / 250));
-            return {coords: r.coords, marker, ocisceno, i: 0, step, done:false};
-        });
+    function pokreniSmjenu() {
+        if (idxSmjene >= smjene.length) {
+            animfrejmID = null;
+            return;
+        }
 
-        // Animacijska petlja (requestAnimationFrame)
-        function okvir(){
+        // Ukloni traktore iz prošle smjene prije nego krenu novi
+        grtalicamarkeri.forEach(m => map.removeLayer(m));
+        grtalicamarkeri = [];
+
+        const trenutnaSmjena = smjene[idxSmjene];
+        statusText.textContent = `Aktivna animacija: Smjena ${trenutnaSmjena}`;
+
+        const aktivnaVozila = sverute
+            .filter(r => (r.shift || 1) === trenutnaSmjena && r.coords && r.coords.length >= 2)
+            .map(r => {
+                const marker = L.marker(r.coords[0], { icon: ikonaGrtalice, zIndexOffset: 1000 }).addTo(map);
+                grtalicamarkeri.push(marker);
+
+                const ocisceno = L.polyline([r.coords[0]], {
+                    color: r.color || '#22c55e',
+                    weight: r.weight || 4,
+                    dashArray: r.dashArray || null,
+                    opacity: 0.95
+                }).addTo(routeLayer);
+
+                const step = Math.max(1, Math.floor(r.coords.length / 250));
+                return { coords: r.coords, marker, ocisceno, i: 0, step, done: false };
+            });
+
+        function okvir() {
             let josgoni = false;
 
             aktivnaVozila.forEach(v => {
-                if(v.done) return;
+                if (v.done) return;
                 v.i += v.step;
 
-                if(v.i >= v.coords.length){
+                if (v.i >= v.coords.length) {
                     v.marker.setLatLng(v.coords[v.coords.length - 1]);
                     v.ocisceno.setLatLngs(v.coords);
                     v.done = true;
-                }
-                else{
+                } else {
                     v.marker.setLatLng(v.coords[v.i]);
                     v.ocisceno.setLatLngs(v.coords.slice(0, v.i + 1));
                     josgoni = true;
                 }
             });
 
-            if(josgoni){
+            if (josgoni) {
                 animfrejmID = requestAnimationFrame(okvir);
-            }
-            else{
-                animfrejmID = null;
+            } else {
+                idxSmjene++;
+                pokreniSmjenu(); // čim svi stanu, kreće naredna smjena
             }
         }
+
         animfrejmID = requestAnimationFrame(okvir);
     }
+
+    pokreniSmjenu();
+}
 
     // --- Glavni poziv ka C++ Drogon backendu (/api/solve) ---
     async function recalculateRoute(autoPlay = false) {
@@ -680,13 +714,22 @@ largeRouteLayer.clearLayers();
         // Crtaj prvo male (žute isprekidane), pa velike (plave pune) na vrhu
         const paths = data.paths || [];
         paths.filter(p => p.fleetType === 'small').forEach(p => {
-            sverute.push({ coords: p.coords, color: '#f59e0b', weight: 2, dashArray: '5, 5' });
-            L.polyline(p.coords, { color: '#f59e0b', weight: 2, opacity: 0.75, dashArray: '5, 5' }).addTo(routeLayer);
-        });
-        paths.filter(p => p.fleetType === 'large').forEach(p => {
-            sverute.push({ coords: p.coords, color: '#00d2ff', weight: 4, dashArray: null });
-            L.polyline(p.coords, { color: '#00d2ff', weight: 4, opacity: 0.9 }).addTo(routeLayer);
-        });
+    const color = p.broken ? '#ef4444' : '#f59e0b';
+    const dash = p.broken ? '8, 6' : '5, 5';
+    if (p.coords && p.coords.length >= 2) {
+        sverute.push({ coords: p.coords, color, weight: p.broken ? 4 : 2, dashArray: dash, shift: p.shift || 1 });
+    }
+    L.polyline(p.coords, { color, weight: p.broken ? 4 : 2, opacity: p.broken ? 0.95 : 0.75, dashArray: dash }).addTo(routeLayer);
+});
+
+paths.filter(p => p.fleetType === 'large').forEach(p => {
+    const color = p.broken ? '#ef4444' : '#00d2ff';
+    const dash = p.broken ? '8, 6' : null;
+    if (p.coords && p.coords.length >= 2) {
+        sverute.push({ coords: p.coords, color, weight: 4, dashArray: dash, shift: p.shift || 1 });
+    }
+    L.polyline(p.coords, { color, weight: 4, opacity: 0.9, dashArray: dash }).addTo(routeLayer);
+});
 
         metricsRow.innerHTML = (data.metrics || []).map(m => `
             <div class="col-auto">
@@ -707,7 +750,7 @@ largeRouteLayer.clearLayers();
                     <span>${v.distance} • ${v.duration}${status}</span>
                 </div>
             `;
-        }).join('');
+        });
 
         playBtn.disabled = sverute.length === 0;
         statusText.textContent = data.message;
