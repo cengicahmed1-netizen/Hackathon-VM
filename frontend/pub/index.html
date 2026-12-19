@@ -48,7 +48,7 @@
             display:block;
             background:linear-gradient(to bottom,rgb(45,51,56),rgb(40,46,51));
             width:100%;
-            height:100px;
+            height:fit-content;
             margin-top:auto;
             position:relative;
             align-items:center;
@@ -59,24 +59,35 @@
         #mainContainer{
             margin-bottom:100px;
         }
+        #gornjaTraka{
+            min-width:100%;
+            background:linear-gradient(to bottom,rgb(51,57,62),rgb(47,53,58));
+            padding:5px 30px 5px 5px;
+        }
         body{
-            background-color:rgb(33,37,41);
-            color:rgb(245, 245, 245);
+            background:linear-gradient(to bottom,rgb(22,26,28),rgb(33,37,41));
+            color:rgb(231, 231, 231);
             min-height:100vh;
             display:flex;
             flex-direction:column;
         }
+        .btHover:hover{
+            cursor:pointer;
+        }
+        .scrBar::-webkit-scrollbar {
+            display: none;
+        }
     </style>
 </head>
-<body>
-
-<div class="container-fluid py-3" id="mainContainer">
+<body class="scrBar">
+    <div id="gornjaTraka">
     <!-- Gornja kontrolna traka za dispečera -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <div>
             <h3 class="mb-0">❄️ Sarajevo Winter Engine</h3>
             <small class="text-secondary" id="statusText">Klikći po mapi da dodaješ stanice (2 ili više tačaka).</small>
         </div>
+        <span class="badge bg-success">Backend: C++ Drogon Connected</span>
         <div class="d-flex flex-wrap align-items-center gap-3">
             <!-- Uključivanje/isključivanje TSP optimizacije redoslijeda -->
             <div class="form-check form-switch mb-0">
@@ -88,12 +99,6 @@
             <button id="undoBtn" class="btn btn-sm btn-outline-warning">Vrati zadnju</button>
             <button id="clearBtn" class="btn btn-sm btn-outline-light">Očisti rutu</button>
             <button id="blockModeBtn" class="btn btn-sm btn-outline-danger">🚧 Blokada: OFF</button>
-            <select id="tierSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width: auto">
-                <option value="1">Tier 1(Bolnica)</option>
-                <option value="2">Tier 2(Škola)</option>
-                <option value="3" selected>Tier 3(Ostalo)</option>
-            </select>
-
             <!-- Pokretanje simulacije i gotov demo scenario -->
             <button id="playBtn" class="btn btn-sm btn-success" disabled>▶ Pokreni flotu</button>
             <button id="demoBtn" class="btn btn-sm btn-primary">Go</button>
@@ -107,7 +112,7 @@
             <!-- Odabir broja vozila u floti (podržano do 35) -->
             <div class="d-flex align-items-center gap-2 mt-2">
                 <label for = "vehicleCountSelect" class="form-label mb-0 small">Flota: </label>
-                <select id="vehicleCountSelect" class="form-select form-select-sm bg-dark text-light border-secondary" style="width: auto;">
+                <select id="vehicleCountSelect" class="form-select form-select-sm bg-dark text-light border-secondary btHover" style="width: auto;">
                     <option value="1">1 vozilo</option>
                     <option value="2">2 vozila</option>
                     <option value="3">3 vozila</option>
@@ -116,8 +121,12 @@
                     <option value="20">20 vozila</option>
                     <option value="25" selected>25 vozila(15 Velikih + 10 Malih)</option>
                 </select>
+                <select id="tierSelect" class="form-select form-select-sm bg-dark text-light border-secondary btHover" style="width: auto">
+                    <option value="1">Tier 1(Bolnica)</option>
+                    <option value="2">Tier 2(Škola)</option>
+                    <option value="3" selected>Tier 3(Ostalo)</option>
+                </select>
             </div>
-            <span class="badge bg-success">Backend: C++ Drogon Connected</span>
         </div>
     </div>
 
@@ -142,6 +151,9 @@
 
         The above copyright notice and this permission notice shall be included in all
         copies or substantial portions of the Software.
+    </p>
+    <p style="font-size:40%">
+        Autori : Ahmed Čengić, Mirza Bušatlić, Tarik Dacić, Ismail Bekteševič
     </p>
 </div>
 
